@@ -89,7 +89,9 @@ def main(argv=None) -> int:
         f.write(html)
 
     n = len(students)
-    priority = sum(1 for s in students if s.get("우선검토"))
+    # 신규 계약(우선검수사유)과 구형 계약(우선검토)을 모두 우선 검수로 센다.
+    priority = sum(1 for s in students
+                   if s.get("우선검수사유") or s.get("우선검토"))
     with_source = sum(1 for s in students if s.get("원문"))
     with_pairs = sum(1 for s in students if s.get("짝") or s.get("짝없음"))
     print(f"검수 화면: {n}명(우선 검토 {priority}명, 원문 포함 {with_source}명, "

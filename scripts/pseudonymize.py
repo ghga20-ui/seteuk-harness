@@ -2199,6 +2199,97 @@ def _format_score_label(v) -> str:
     return str(int(v)) if float(v).is_integer() else str(v)
 
 
+def _parse_element_column_specs(specs) -> tuple[list[tuple[str, str]], str | None]:
+    """`평가요소=열` 반복 인자를 검증해 (이름, 열) 목록으로 바꾼다."""
+    parsed: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw in specs or []:
+        if not isinstance(raw, str) or "=" not in raw:
+            return [], "--element-column은 '평가요소=열' 형식이어야 합니다(예: 해석=C)."
+        name, column = (part.strip() for part in raw.split("=", 1))
+        if not name or not column:
+            return [], "--element-column의 평가요소 이름과 열은 비울 수 없습니다."
+        if name in seen:
+            return [], f"--element-column 평가요소 이름이 중복되었습니다: {name}"
+        seen.add(name)
+        parsed.append((name, column))
+    return parsed, None
+
+
+def _resolve_explicit_score_pairs(input_path, column, sheet=None):
+    """명시한 한 점수 열을 읽고 공통 오류 문구와 함께 반환한다."""
+    result = parse_score_xlsx(input_path, column=column, sheet=sheet)
+    sheet_error = _sheet_error_message(result)
+    if sheet_error is not None:
+        return None, sheet_error
+    if result is None:
+        return None, f"'{column}' 점수 열을 찾을 수 없습니다. 열 문자나 헤더 이름을 확인해 주세요."
+    if isinstance(result, dict) and result.get("ambiguous"):
+        return None, f"'{column}' 지정으로 점수 열을 하나로 확정하지 못했습니다. 열 문자를 사용해 주세요."
+    pairs, no_score, letter, label, merged_sheets = result
+    display = f"{letter} — {label}"
+    if merged_sheets:
+        display += f", {len(merged_sheets)}개 시트 합침"
+    return {str(sid): score for sid, score in pairs}, (display, no_score)
+
+
+def _cmd_score_elements(args, mapping, input_path) -> int:
+    """문항·평가요소별 점수 열을 토큰별 `요소점수`로 수집한다."""
+    specs, error = _parse_element_column_specs(args.element_column)
+    if error:
+        print(error)
+        return 1
+
+    element_scores: dict[str, dict[str, float]] = {}
+    labels: list[dict] = []
+    for name, column in specs:
+        pairs, meta = _resolve_explicit_score_pairs(input_path, column, sheet=args.sheet)
+        if pairs is None:
+            print(meta)
+            return 1
+        display, no_score = meta
+        labels.append({"이름": name, "열": display})
+        for sid, score in pairs.items():
+            element_scores.setdefault(sid, {})[name] = score
+
+    totals = None
+    total_label = None
+    if args.column:
+        totals, meta = _resolve_explicit_score_pairs(input_path, args.column, sheet=args.sheet)
+        if totals is None:
+            print(meta)
+            return 1
+        total_label, _ = meta
+
+    out_items = []
+    excluded_unmapped = 0
+    for sid in sorted(element_scores):
+        token = mapping.get("map", {}).get(sid)
+        if token is None:
+            excluded_unmapped += 1
+            continue
+        item = {
+            "토큰": token,
+            "요소점수": {
+                name: _to_json_number(value)
+                for name, value in element_scores[sid].items()
+            },
+        }
+        if totals is not None and sid in totals:
+            item["점수"] = _to_json_number(totals[sid])
+        out_items.append(item)
+
+    payload = {"items": out_items, "평가요소": labels}
+    if total_label:
+        payload["총점열"] = total_label
+    _write_json(payload, args.out)
+    print(
+        f"요소별 점수 수집: {len(out_items)}명(평가요소 {len(labels)}개). "
+        f"제외: 매핑 없음 {excluded_unmapped}건."
+    )
+    return 0
+
+
 def _cmd_score(args) -> int:
     """채점표(파일)의 점수를 토큰화한다.
 
@@ -2222,7 +2313,8 @@ def _cmd_score(args) -> int:
     """
     clipboard = getattr(args, "clipboard", False)
     if clipboard:
-        if any([args.input, args.paste, args.column, args.grade_column, args.sum_columns, args.sheet]):
+        if any([args.input, args.paste, args.column, args.grade_column, args.sum_columns,
+                args.element_column, args.sheet]):
             print(
                 "--clipboard는 파일 경로나 --paste/--column/--grade-column/--sum-columns/"
                 "--sheet와 함께 쓸 수 없습니다."
@@ -2232,7 +2324,7 @@ def _cmd_score(args) -> int:
         return _cmd_score_clipboard(args, mapping)
 
     if args.paste:
-        if any([args.column, args.grade_column, args.sum_columns, args.sheet]):
+        if any([args.column, args.grade_column, args.sum_columns, args.element_column, args.sheet]):
             print(
                 "--paste는 --column/--grade-column/--sum-columns/--sheet와 함께 쓸 수 없습니다."
             )
@@ -2243,6 +2335,9 @@ def _cmd_score(args) -> int:
     given = [args.column, args.grade_column, args.sum_columns]
     if sum(1 for v in given if v) > 1:
         print("--column, --grade-column, --sum-columns 중 하나만 지정해 주세요.")
+        return 1
+    if args.element_column and (args.grade_column or args.sum_columns):
+        print("--element-column은 --grade-column/--sum-columns와 함께 쓸 수 없습니다.")
         return 1
 
     if not args.input:
@@ -2262,6 +2357,8 @@ def _cmd_score(args) -> int:
         print("채점표 파일이 비어 있습니다.")
         return 1
 
+    if args.element_column:
+        return _cmd_score_elements(args, mapping, input_path)
     if args.grade_column:
         return _cmd_score_grade(args, mapping, input_path)
     if args.sum_columns:
@@ -2779,6 +2876,43 @@ def _cmd_finalize(args) -> int:
 _BIGO_REVIEW_KEYWORDS = ("검토 필요", "추정", "교정", "확인")
 
 
+def _normalize_review_contract(student: dict) -> tuple[list, list, list[dict]]:
+    """신규 객체는 보존하되 구형 짝없음 문자열의 출력 형태도 유지한다."""
+    raw_pairs = student.get("짝", [])
+    pairs = [dict(item) if isinstance(item, dict) else item
+             for item in raw_pairs] if isinstance(raw_pairs, list) else []
+
+    raw_unpaired = student.get("짝없음", [])
+    unpaired: list = []
+    if isinstance(raw_unpaired, list):
+        for item in raw_unpaired:
+            if isinstance(item, str):
+                unpaired.append(item)
+            elif isinstance(item, dict):
+                normalized = dict(item)
+                normalized.setdefault(
+                    "설명",
+                    str(item.get("reason", item.get("내용", item.get("세특", "")))),
+                )
+                unpaired.append(normalized)
+
+    raw_semantic = student.get("의미검수", [])
+    semantic = [dict(item) for item in raw_semantic
+                if isinstance(item, dict)] if isinstance(raw_semantic, list) else []
+    return pairs, unpaired, semantic
+
+
+def _legacy_priority_reasons(structured: list[dict]) -> list[str]:
+    """구조화 사유에서 기존 문자열 배열을 결정론적으로 파생한다."""
+    reasons = []
+    for reason in structured:
+        text = reason["설명"]
+        if reason.get("pair_id"):
+            text = f"[{reason['pair_id']}] {text}"
+        reasons.append(text)
+    return reasons
+
+
 def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None,
                          profile: dict | None = None, rules: dict | None = None) -> dict:
     """실명 초안에 토큰을 붙여 브라우저 검수용 번들을 만든다.
@@ -2844,23 +2978,32 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
                 "예외": bool(s.get("예외", False)),
             }
 
-            reasons: list[str] = []
+            structured_reasons: list[dict] = []
+
+            def add_reason(code: str, description: str, pair_id=None) -> None:
+                reason = {"code": code, "설명": description}
+                if pair_id:
+                    reason["pair_id"] = pair_id
+                if reason not in structured_reasons:
+                    structured_reasons.append(reason)
+
             if entry["예외"]:
-                reasons.append("예외 학생")
+                add_reason("EXEMPT", "예외 학생")
             비고 = entry["비고"] or ""
             for kw in _BIGO_REVIEW_KEYWORDS:
                 if kw in 비고:
-                    reasons.append(f"비고에 '{kw}' 포함")
+                    code = "TONE_ADJUSTED" if "톤" in 비고 else "REWRITE_LIMIT"
+                    add_reason(code, f"비고에 '{kw}' 포함")
 
             세특 = entry["세특"] or ""
             nbytes = len(세특.encode("utf-8"))
             if nbytes >= limit * 0.95:
-                reasons.append("분량 상한 근접")
+                add_reason("BYTE_OVER", "분량 상한 근접")
             elif nbytes <= target * 0.6:
-                reasons.append("분량 목표 대비 크게 미달")
+                add_reason("BYTE_UNDER", "분량 목표 대비 크게 미달")
 
             if token is None:
-                reasons.append("매핑에 토큰 없음")
+                add_reason("NO_EVIDENCE", "매핑에 토큰 없음")
 
             if sources is not None:
                 본문 = source_by_token.get(token, "") if token else ""
@@ -2870,12 +3013,28 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
             # 근거 짝 — 생성 루프가 초안에 실어 둔 짝 데이터를 화면까지 흘려보낸다.
             # 이걸 싣지 않으면 검수 화면의 짝 표시(이 도구의 핵심 장치)가 실전에서
             # 항상 0명이 된다(엣지 실측 — 리허설의 짝은 수동 주입이었다).
-            if s.get("짝"):
-                entry["짝"] = s["짝"]
-            if s.get("짝없음"):
-                entry["짝없음"] = s["짝없음"]
+            pairs, unpaired, semantic = _normalize_review_contract(s)
+            if "짝" in s:
+                entry["짝"] = pairs
+            if "짝없음" in s:
+                entry["짝없음"] = unpaired
+                for item in unpaired:
+                    if isinstance(item, str):
+                        add_reason("NO_EVIDENCE", item)
+                    else:
+                        add_reason(str(item.get("code") or "NO_EVIDENCE"),
+                                   str(item.get("설명") or "근거와 짝지어지지 않은 내용"),
+                                   item.get("pair_id") or item.get("id"))
+            if "의미검수" in s:
+                entry["의미검수"] = semantic
+                for result in semantic:
+                    if result.get("verdict") == "REVIEW":
+                        add_reason(str(result.get("code") or "REWRITE_LIMIT"),
+                                   str(result.get("reason") or "의미 검수 필요"),
+                                   result.get("pair_id"))
 
-            entry["우선검토"] = reasons
+            entry["우선검수사유"] = structured_reasons
+            entry["우선검토"] = _legacy_priority_reasons(structured_reasons)
             students_out.append(entry)
 
     return {
@@ -2912,6 +3071,55 @@ def _cmd_review_bundle(args) -> int:
     with_source = sum(1 for s in bundle["students"] if s.get("원문"))
     print(f"검수번들: {n}명(우선 검토 {priority}명, 원문 포함 {with_source}명). 저장: {args.out}")
     print("주의: 이 파일은 실명을 담은 민감 산출물입니다 — 로컬 전용, 검수 후 destroy로 파기하세요.")
+    return 0
+
+
+def _walk_review_diff(value, path="$"):
+    """AI용 diff의 모든 키와 문자열을 (경로, 값, 키 여부)로 순회한다."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield f"{path}.{key}", str(key), True
+            yield from _walk_review_diff(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _walk_review_diff(item, f"{path}[{index}]")
+    elif isinstance(value, str):
+        yield path, value, False
+
+
+def check_review_diff_privacy(diff: dict, roster: dict) -> dict:
+    """교사 수정문·메모까지 포함해 AI용 diff의 재가명화 안전성을 검사한다.
+
+    본문 스코프의 이름 WARN도 외부 전송 단계에서는 차단한다. 탐지된 실제 값은
+    반환하지 않고 코드별 건수만 돌려 stdout에서 개인정보가 재노출되지 않게 한다.
+    """
+    forbidden_keys = {"이름", "학번", "성명", "학생명"}
+    counts: dict[str, int] = {}
+    for _path, text, is_key in _walk_review_diff(diff):
+        if is_key and text in forbidden_keys:
+            counts["PII_FIELD"] = counts.get("PII_FIELD", 0) + 1
+        if not is_key:
+            for _level, code, _detail in scan_leak(text, roster, scope="본문"):
+                counts[code] = counts.get(code, 0) + 1
+    return {"ok": not counts, "counts": counts}
+
+
+def _cmd_check_review_diff(args) -> int:
+    diff = _read_json(args.input)
+    roster = _read_json(args.roster)
+    if not isinstance(diff, dict):
+        print("검수 diff 검사 중단: JSON 최상위는 객체여야 합니다.")
+        return 1
+    result = check_review_diff_privacy(diff, roster)
+    if not result["ok"]:
+        summary = ", ".join(
+            f"{code} {count}건" for code, count in sorted(result["counts"].items())
+        )
+        print(f"검수 diff 전송 차단: 개인정보 의심 {sum(result['counts'].values())}건({summary}).")
+        print("검수 화면에서 수정문·메모의 실명·학번·이메일을 제거한 뒤 다시 저장하세요.")
+        return 1
+    print("검수 diff 개인정보 검사: 구조 필드·수정문·메모 노출 0건. AI용 diff만 회수할 수 있습니다.")
+    print(DETECTION_LIMIT_WARNING)
     return 0
 
 
@@ -3011,6 +3219,11 @@ def main(argv=None) -> int:
         help="점수 열이 없는 채점표용 — 지정 범위(예: E:J)의 숫자를 합산해 점수로 쓴다",
     )
     p_score.add_argument(
+        "--element-column", action="append",
+        help="평가요소별 점수 열. '평가요소=열' 형식으로 반복 지정한다(예: --element-column 해석=C). "
+             "--column 총점과 함께 쓸 수 있지만 --grade-column/--sum-columns와는 함께 쓸 수 없다",
+    )
+    p_score.add_argument(
         "--sheet",
         help="처리할 시트명을 지정한다. 지정하지 않으면 점수(또는 등급·합산) 데이터가 있는 "
              "시트가 1개일 때 자동 진행하고, 2개 이상이면 학번이 겹치지 않고 열의 의미(라벨)가 "
@@ -3059,6 +3272,14 @@ def main(argv=None) -> int:
                           help="활동프로파일.json 경로(선택). 없으면 기본값(700/760)을 쓴다")
     p_review.add_argument("--out", required=True, help="검수번들.json 저장 경로(실명 포함 — 로컬 전용)")
     p_review.set_defaults(func=_cmd_review_bundle)
+
+    p_diff = sub.add_parser(
+        "check-review-diff",
+        help="AI용 검수 diff의 수정문·메모까지 명렬과 대조해 개인정보 재노출을 차단",
+    )
+    p_diff.add_argument("input", help="검수diff(AI용).json 경로")
+    p_diff.add_argument("--roster", required=True, help="명렬.json 경로(로컬 대조 전용)")
+    p_diff.set_defaults(func=_cmd_check_review_diff)
 
     p_destroy = sub.add_parser("destroy", help="가명처리 중간 산출물 파기")
     p_destroy.add_argument("--dir", default=".", help="검사할 폴더(기본: 현재 폴더)")

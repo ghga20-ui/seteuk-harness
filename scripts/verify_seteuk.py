@@ -27,6 +27,9 @@ INEUN = re.compile(r"(?:^|[ ,.'])이는(?=[ ,.]|$)")
 # TOKEN_PATTERN은 본문 잔존 스캔용 search 패턴이라 앞뒤 룩어라운드가 붙어
 # 있어, "값 전체가 토큰인가"를 묻는 fullmatch에는 그대로 쓸 수 없다.
 TOKEN_FORMAT = re.compile(r"S-[0-9A-Fa-f]{4}\Z")
+PAIR_ID_FORMAT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}\Z")
+REVIEW_CODE_FORMAT = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
+SEMANTIC_REASON_MAX = 240
 
 # 원문 표현 차용 검사(소화 원칙) — 작은따옴표 인용(작품명·학생의 핵심 개념어)은 면제
 BORROW_QUOTED = re.compile(r"'[^'\n]{1,40}'")
@@ -164,6 +167,175 @@ def find_name_intrusions(text: str, names: list[str]) -> list[str]:
     return [name for name in names if name and name in text]
 
 
+def _structured_pairs(student: dict) -> list[dict]:
+    """id 키가 있는 신규 짝만 반환한다. id 없는 구계약 짝은 그대로 둔다."""
+    pairs = student.get("짝", [])
+    if not isinstance(pairs, list):
+        return []
+    return [pair for pair in pairs if isinstance(pair, dict) and "id" in pair]
+
+
+def _structured_review_targets(student: dict) -> list[dict]:
+    """의미검수가 추적해야 할 짝과 구조화 짝없음 레코드를 함께 반환한다."""
+    targets = list(_structured_pairs(student))
+    unpaired = student.get("짝없음", [])
+    if isinstance(unpaired, list):
+        targets.extend(
+            item for item in unpaired
+            if isinstance(item, dict) and "id" in item
+        )
+    return targets
+
+
+def validate_semantic_review(student: dict, require_complete: bool = False) -> list[tuple[str, str, str]]:
+    """신규 짝/의미검수의 전칭·유일성 계약을 검증한다.
+
+    id 없는 {n,세특,원문} 짝만 있고 의미검수 키도 없는 구계약은 검사하지
+    않는다. 신규 계약에서는 각 구조화 id에 정확히 하나의 결과가 있어야 한다.
+    """
+    pairs = student.get("짝", [])
+    structured = _structured_review_targets(student)
+    review_present = "의미검수" in student
+    if not review_present and not require_complete:
+        return []
+    if not structured and not review_present:
+        return []
+
+    issues: list[tuple[str, str, str]] = []
+    if not isinstance(pairs, list):
+        issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID", "짝은 배열이어야 합니다"))
+
+    pair_ids: list[str] = []
+    for pair in structured:
+        pair_id = pair.get("id")
+        if not isinstance(pair_id, str) or not PAIR_ID_FORMAT.fullmatch(pair_id):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           "구조화 짝 id는 1~80자의 안전한 식별자여야 합니다"))
+            continue
+        pair_ids.append(pair_id)
+    if len(pair_ids) != len(set(pair_ids)):
+        issues.append(("FAIL", "SEMANTIC_REVIEW_DUPLICATE",
+                       "구조화 짝 id가 중복되었습니다"))
+
+    reviews = student.get("의미검수", [])
+    if not isinstance(reviews, list):
+        return issues + [("FAIL", "SEMANTIC_REVIEW_INVALID", "의미검수는 배열이어야 합니다")]
+
+    counts: dict[str, int] = {}
+    valid_pair_ids = set(pair_ids)
+    for result in reviews:
+        if not isinstance(result, dict):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           "의미검수 결과는 객체여야 합니다"))
+            continue
+        pair_id = result.get("pair_id")
+        if not isinstance(pair_id, str) or not PAIR_ID_FORMAT.fullmatch(pair_id):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           "의미검수 pair_id 형식이 잘못되었습니다"))
+            continue
+        counts[pair_id] = counts.get(pair_id, 0) + 1
+        if pair_id not in valid_pair_ids:
+            issues.append(("FAIL", "SEMANTIC_REVIEW_UNKNOWN_PAIR",
+                           "존재하지 않는 짝 id를 의미검수가 참조합니다"))
+        verdict = result.get("verdict")
+        if verdict not in ("PASS", "REVIEW"):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           "의미검수 verdict는 PASS 또는 REVIEW여야 합니다"))
+        code = result.get("code")
+        reason = result.get("reason")
+        if code is not None and (
+                not isinstance(code, str) or not REVIEW_CODE_FORMAT.fullmatch(code)):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           "의미검수 code는 null 또는 안전한 대문자 코드여야 합니다"))
+        elif verdict == "REVIEW" and code is None:
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           "REVIEW의 code는 안전한 대문자 코드여야 합니다"))
+        if reason is not None and (
+                not isinstance(reason, str) or len(reason) > SEMANTIC_REASON_MAX):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           f"의미검수 reason은 null 또는 {SEMANTIC_REASON_MAX}자 이하여야 합니다"))
+        elif verdict == "REVIEW" and (reason is None or not reason.strip()):
+            issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
+                           f"REVIEW의 reason은 1~{SEMANTIC_REASON_MAX}자여야 합니다"))
+
+    for pair_id in valid_pair_ids:
+        count = counts.get(pair_id, 0)
+        if count == 0:
+            issues.append(("FAIL", "SEMANTIC_REVIEW_MISSING",
+                           "구조화 짝 id의 의미검수 결과가 누락되었습니다"))
+        elif count > 1:
+            issues.append(("FAIL", "SEMANTIC_REVIEW_DUPLICATE",
+                           "한 짝 id에 의미검수 결과가 중복되었습니다"))
+    return issues
+
+
+def _evaluation_schema(profile: dict) -> tuple[dict[str, set[str]], set[str], list[str]]:
+    """평가구조를 결정론적 lookup과 오류 목록으로 바꾼다."""
+    structure = profile.get("평가구조")
+    if not isinstance(structure, dict):
+        return {}, set(), ["평가구조는 객체여야 합니다"]
+    raw_elements = structure.get("평가요소")
+    raw_sources = structure.get("판정출처")
+    if not isinstance(raw_elements, list) or not raw_elements:
+        return {}, set(), ["평가구조.평가요소는 비어 있지 않은 배열이어야 합니다"]
+    if isinstance(raw_sources, str):
+        raw_sources = [raw_sources]
+    if not isinstance(raw_sources, list) or not raw_sources:
+        return {}, set(), ["평가구조.판정출처는 비어 있지 않은 문자열 또는 배열이어야 합니다"]
+
+    elements: dict[str, set[str]] = {}
+    errors: list[str] = []
+    for item in raw_elements:
+        if not isinstance(item, dict) or not isinstance(item.get("이름"), str):
+            errors.append("평가요소는 이름과 수준을 가진 객체여야 합니다")
+            continue
+        raw_levels = item.get("수준")
+        levels = list(raw_levels) if isinstance(raw_levels, dict) else raw_levels
+        if not isinstance(levels, list) or not levels or not all(
+                isinstance(level, str) and level.strip() for level in levels):
+            errors.append("평가요소 수준은 비어 있지 않은 문자열 배열 또는 수준 설명 객체여야 합니다")
+            continue
+        name = item["이름"].strip()
+        if not name or name in elements:
+            errors.append("평가요소 이름은 비어 있지 않고 중복되지 않아야 합니다")
+            continue
+        elements[name] = {level.strip() for level in levels}
+    if not all(isinstance(source, str) and source.strip() for source in raw_sources):
+        errors.append("판정출처는 비어 있지 않은 문자열 배열이어야 합니다")
+    sources = {source.strip() for source in raw_sources if isinstance(source, str) and source.strip()}
+    return elements, sources, errors
+
+
+def validate_evaluation_contract(student: dict, profile: dict) -> list[tuple[str, str, str]]:
+    """평가구조가 있을 때 신규 짝의 평가요소 이름/수준과 판정출처를 검증한다."""
+    if "평가구조" not in profile:
+        return []
+    elements, sources, errors = _evaluation_schema(profile)
+    issues = [("FAIL", "EVALUATION_STRUCTURE", error) for error in errors]
+    if errors:
+        return issues
+    for pair in _structured_pairs(student):
+        evaluation = pair.get("평가요소")
+        if evaluation is not None:
+            if isinstance(evaluation, str):
+                name, level = evaluation, None
+            elif isinstance(evaluation, dict):
+                name, level = evaluation.get("이름"), evaluation.get("수준")
+            else:
+                name, level = None, None
+            if name not in elements or (level is not None and level not in elements.get(name, set())):
+                issues.append(("FAIL", "EVALUATION_ELEMENT",
+                               "구조화 짝의 평가요소 이름 또는 수준이 프로파일과 다릅니다"))
+        source = pair.get("판정출처")
+        if source is not None:
+            if isinstance(source, dict):
+                source = source.get("판정출처")
+            if source not in sources:
+                issues.append(("FAIL", "EVALUATION_SOURCE",
+                               "구조화 짝의 판정출처가 프로파일과 다릅니다"))
+    return issues
+
+
 def load_submitted_ids(path) -> set[str]:
     """제출 원본에서 학번 집합을 뽑는다. 명렬과 무관한 별도 경로 데이터를 전제로 한다.
 
@@ -265,6 +437,7 @@ def verify_drafts(drafts: dict, profile: dict, roster: dict | None = None,
             text = student.get("세특", "")
             exempt = bool(student.get("예외", False))
             nbytes, issues = check_text(text, profile, exempt=exempt)
+            issues += validate_evaluation_contract(student, profile)
             if sid and sid in seen_ids:
                 # 같은 학번이 두 반에 있으면 오귀속이 확정적으로 일어난다 —
                 # 명렬 오인(출석번호를 학번으로) 또는 반 중복 편성 흔적이므로 막는다.
@@ -354,7 +527,8 @@ def detect_stage(drafts: dict) -> str:
 
 
 def verify_token_drafts(drafts: dict, profile: dict,
-                        sources: dict[str, str] | None = None) -> dict:
+                        sources: dict[str, str] | None = None,
+                        require_semantic_review: bool = False) -> dict:
     """토큰 초안(§6)을 검사한다. 식별자가 토큰뿐이라 stdout에 그대로 찍어도 안전하다.
 
     단, "토큰뿐"은 값이 정말 토큰(S-XXXX)일 때만 참이다. detect_stage는 키의
@@ -403,6 +577,10 @@ def verify_token_drafts(drafts: dict, profile: dict,
             exempt = bool(student.get("예외", False))
             nbytes, issues = check_text(text, profile, exempt=exempt)
             issues = pre.get((ci, si), []) + issues
+            issues += validate_semantic_review(
+                student, require_complete=require_semantic_review
+            )
+            issues += validate_evaluation_contract(student, profile)
             # DUP_TOKEN은 형식이 유효한 토큰끼리만 본다 — 오염 값을 집합에 넣는
             # 것 자체가 비교·출력 경로를 만들고, 그 중복은 TOKEN_INVALID가 잡는다.
             if (ci, si) not in invalid:
@@ -506,6 +684,11 @@ def main(argv=None) -> int:
     parser.add_argument("--sources",
                         help='토큰본 JSON 경로(선택, 토큰 단계 전용) — {"items":[{"토큰","본문"}]}. '
                              "주면 원문 표현 차용(BORROWED) 검사를 수행한다")
+    parser.add_argument(
+        "--require-semantic-review", action="store_true",
+        help="토큰 단계의 짝 단위 의미검수 완료 후 사용한다. 구조화 짝·짝없음 ID마다 "
+             "정확히 하나의 PASS/REVIEW 결과가 없으면 FAIL한다",
+    )
     parser.add_argument("--save", help="검증 통과 시 저장할 xlsx 경로")
     args = parser.parse_args(argv)
 
@@ -540,7 +723,7 @@ def main(argv=None) -> int:
         print("저장 거부: --roster 명렬.json 이 필요합니다. 명렬 없이는 학번 잔존·오귀속·미제출자 검사를 할 수 없어 저장하지 않습니다.")
         return 1
 
-    if not str(profile.get("평가자료", "")).strip():
+    if "평가구조" not in profile and not str(profile.get("평가자료", "")).strip():
         print("차단: 교사의 평가 자료(채점표, 루브릭 점수, 관찰 기록 등)가 확인되지 않았습니다.")
         print("이 도구는 평가를 대신하지 않습니다. 채점을 먼저 완료하고 활동프로파일의 평가자료 항목에 출처를 기록하세요.")
         return 1
@@ -553,7 +736,10 @@ def main(argv=None) -> int:
                        for it in src_data.get("items", [])}
         else:
             print("원문 차용 검사 생략(--sources 토큰본.json 미지정)")
-        report = verify_token_drafts(drafts, profile, sources=sources)
+        report = verify_token_drafts(
+            drafts, profile, sources=sources,
+            require_semantic_review=args.require_semantic_review,
+        )
         for row in report["rows"]:
             # 표시는 유효 토큰이거나 "N번째 학생"(선검증 위반)뿐이다 — 형식
             # 위반 토큰 값은 rows에 없으므로 이 줄로는 절대 나갈 수 없다.

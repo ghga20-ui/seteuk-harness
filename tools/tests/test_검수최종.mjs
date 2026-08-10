@@ -117,12 +117,12 @@ ok(T.U8("abc") === 3, "영문은 1바이트");
   ok(back.students[0].원문 === 원문, "이스케이프 왕복 후 원문이 그대로다");
 }
 
-// ── 로드 — 우선 검토 정렬, 검수완료 존중 ────────────────────────
+// ── 로드 — 학번순 단일 명렬, 검수완료 존중 ─────────────────────
 T.REVIEW.load(BUNDLE());
 {
   const d = T.REVIEW.getData();
-  ok(d.students[0].우선검토.length >= d.students[d.students.length - 1].우선검토.length,
-     "우선 검토 대상이 앞으로 정렬됨");
+  ok(d.students.map(s => s.학번).join(",") === "30101,30102,30103",
+     "우선 검토 대상도 학번순 단일 명렬을 유지함");
 }
 {
   const b = BUNDLE();
@@ -130,6 +130,39 @@ T.REVIEW.load(BUNDLE());
   T.REVIEW.load(b);
   const d = T.REVIEW.getData();
   ok(d.students.some(s => s.검수완료 === true), "심은 데이터의 검수완료 표시를 지우지 않는다");
+}
+{
+  const b = BUNDLE();
+  b.students[0].우선검토 = [{ code: "NO_EVIDENCE", 설명: "근거 연결 확인 필요" }];
+  T.REVIEW.load(b);
+  const s = T.REVIEW.getData().students[0];
+  ok(s.우선검수사유[0].code === "NO_EVIDENCE",
+     "구형 우선검토 배열에 구조화 사유가 섞여도 객체를 문자열로 뭉개지 않는다",
+     JSON.stringify(s.우선검수사유));
+  ok(T.REVIEW.priorityLabel(s) === "근거 확인 필요", "구조화 사유를 짧은 한국어 라벨로 표시한다");
+}
+{
+  const b = BUNDLE();
+  T.REVIEW.load(b);
+  const rosterHtml = T.els.get("roster-list").innerHTML;
+  ok(!rosterHtml.includes("분량 미달") && rosterHtml.includes("우선 검수"),
+     "명단에는 우선 검수 표지만 보이고 세부 사유는 숨긴다", rosterHtml);
+  ok(rosterHtml.includes('<span class="nm">가상을</span><span class="state warn">우선 검수</span></span>'),
+     "우선 검수 표지는 학생 이름과 같은 줄의 identity 안에 둔다", rosterHtml);
+  T.REVIEW.openStudent(1);
+  ok(T.els.get("stu-head").innerHTML.includes("분량 미달"),
+     "학생을 열면 이름 아래에 우선 검수 사유를 보여 준다");
+}
+{
+  const b = BUNDLE();
+  T.REVIEW.load(b);
+  ok(T.els.get("pairs-panel").hidden === true,
+     "자동 확인을 마친 정상 근거는 확인할 내용에서 숨긴다");
+  b.students[0].짝[0].상태 = "승인대기";
+  T.REVIEW.load(b);
+  ok(T.els.get("pairs-panel").hidden === false
+     && T.els.get("pairs-list").innerHTML.includes("교사 확인 필요"),
+     "교사 판단이 필요한 근거만 확인할 내용에 표시한다");
 }
 
 // ── 마치고 다음 — 검수 완료 행으로는 이동하지 않는다 ─────────────
@@ -149,6 +182,28 @@ T.REVIEW.load(BUNDLE());
 ok(T.REVIEW.bannedHits("승패를 넘어선 태도").includes("넘어"), "금지어를 잡는다");
 ok(T.REVIEW.bannedHits('그는 "말했다"').includes('"'), "금지문자(큰따옴표)를 잡는다");
 ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하면 잡지 않는다");
+{
+  const b = BUNDLE();
+  T.REVIEW.load(b);
+  ok(T.els.get("banword").hidden === true, "검증된 최초 초안에서는 금지 표현 영역을 숨긴다");
+  T.REVIEW.getData().students[0].세특 += ' "새 표현"';
+  T.REVIEW.openStudent(0);
+  ok(T.els.get("banword").hidden === false
+     && T.els.get("banword").textContent.includes("수정 중 금지 표현 발견"),
+     "교사가 수정하며 새 금지 표현을 남기면 그때만 경고한다");
+}
+
+// ── 의미 REVIEW는 상태가 자동확인이어도 저장 전 미해결로 센다 ───
+{
+  const b = BUNDLE();
+  b.students[0].짝[0].id = "P01";
+  b.students[0].짝[0].상태 = "자동확인";
+  b.students[0].의미검수 = [{ pair_id: "P01", verdict: "REVIEW",
+    code: "SOURCE_MISMATCH", reason: "근거 의미 재확인" }];
+  T.REVIEW.load(b);
+  const un = T.REVIEW.unresolvedCounts();
+  ok(un.승인대기 === 1, "의미 REVIEW를 저장 전 승인대기로 센다", JSON.stringify(un));
+}
 
 // ── diff 무실명 / 검수본 실명 ──────────────────────────────────
 T.REVIEW.load(BUNDLE());
@@ -191,6 +246,12 @@ ok(T.REVIEW.canSaveLocal() === false, "다시 로드하면 저장 전 상태로 
   const html = readFileSync(new URL("../검수템플릿.html", import.meta.url), "utf-8");
   ok(!html.includes("btn-save-ai") && !html.includes("btn-save-local"),
      "저장 버튼이 하나다(1단계/2단계 버튼 없음)");
+  ok(html.includes('id="btn-savebox"') && html.includes("검수 결과 저장"),
+     "저장 버튼은 동작 목적을 이름으로 설명한다");
+  ok(html.includes("#ghost mark.ev{background:transparent}"),
+     "세특 근거 표식이 평상시 문구를 가리지 않는다");
+  ok(html.includes("#ghost span.orphan{color:transparent"),
+     "근거를 못 찾은 표식도 평상시 세특 문구와 겹쳐 그리지 않는다");
   ok(!html.includes("AI에게 주는 것") && !html.includes("1단계"),
      "역할 상자 의식이 화면에서 사라졌다");
   const iDiff = html.indexOf('saveFile("검수diff(AI용).json"');
@@ -216,7 +277,7 @@ ok(T.REVIEW.isDirty() === false, "로드 직후에는 미저장 수정이 없다
      "확정 문구 1(좌우 안내)이 있다");
   ok(html.includes("①② 같은 번호가 붙은 두 곳은 같은 내용입니다."),
      "확정 문구 2(짝 안내)가 있다");
-  ok(html.includes("저장을 누르면 활동 폴더에 파일 두 개가 생깁니다"), "확정 문구 3(저장 한 번)이 있다");
+  ok(html.includes("저장하면 활동 폴더에 용도가 다른 파일 두 개가 생깁니다"), "확정 문구 3(저장 한 번)이 있다");
   ok(html.includes("학생 실명이 있는 화면입니다 — 화면을 공유하거나 자리를 비울 때 닫아 주세요."),
      "확정 문구 4(상단 실명 경고)가 있다");
   ok(html.includes("원문과 같은 내용인지 봐 주세요"),
@@ -237,7 +298,7 @@ ok(!html.includes("대화창에 넣는 건") && !html.includes("대화창에는 
    "diff를 대화창에 올리라는 지시가 예비 경로로도 없다");
 ok(html.includes("검수 끝났어"),
    "\"검수 끝났어\" 한마디로 끝난다는 안내가 있다");
-ok(html.includes("폴더에서 읽습니다") || html.includes("폴더에서 직접 읽"),
+ok(html.includes("폴더에서 읽습니다") || html.includes("폴더에서 직접 읽") || html.includes("폴더에서 읽어"),
    "파일은 에이전트가 폴더에서 읽는다고 말한다");
 
 done();
