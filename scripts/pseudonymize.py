@@ -717,6 +717,7 @@ def scan_id_in_narrative(text: str, roster: dict) -> list[str]:
 
 
 MEMO_HEADER_ALIASES = {"관찰메모", "메모", "특기사항"}
+ANSWER_HEADER_ALIASES = {"본문", "답안", "답안내용", "작성내용", "응답"}
 
 
 def _normalize_header(cell) -> str:
@@ -724,12 +725,15 @@ def _normalize_header(cell) -> str:
     return re.sub(r"\s+", "", cell or "")
 
 
-def _find_memo_header_indices(rows):
-    """헤더 행에서 (학번열, 메모열, 헤더행번호)를 찾는다. 없으면 (None, None, -1)."""
+def _find_memo_header_indices(rows, aliases=MEMO_HEADER_ALIASES):
+    """헤더 행에서 (학번열, 메모열, 헤더행번호)를 찾는다. 없으면 (None, None, -1).
+
+    aliases로 다른 열 이름 집합(예: 답안 본문 열)을 지정해 재사용할 수 있다.
+    """
     for i, row in enumerate(rows):
         id_idx = next((j for j, c in enumerate(row) if c in ("학번", "번호")), None)
         memo_idx = next(
-            (j for j, c in enumerate(row) if _normalize_header(c) in MEMO_HEADER_ALIASES), None
+            (j for j, c in enumerate(row) if _normalize_header(c) in aliases), None
         )
         if id_idx is not None and memo_idx is not None:
             return (id_idx, memo_idx, i)
@@ -830,15 +834,40 @@ def _merge_keyed_sheets(resolved, pairs_fn):
     return ("ok", merged_pairs, total_no, letter, label, sheet_names)
 
 
-def _resolve_memo_column(rows) -> dict:
-    """메모 열을 해석한다. 반환은 최소 status 키를 포함하며, status가 "ok"이면
-    id_idx, header_row_idx, memo_idx, letter, label도 채워진다.
+def _resolve_memo_column(rows, aliases=MEMO_HEADER_ALIASES, column=None) -> dict:
+    """메모(또는 답안 본문) 열을 해석한다. 반환은 최소 status 키를 포함하며,
+    status가 "ok"이면 id_idx, header_row_idx, memo_idx, letter, label도 채워진다.
 
-    label은 실제 헤더 셀 원문('관찰 메모'/'메모' 등)이다 — 시트마다 이 텍스트가
-    다르면 같은 열 문자라도 의미가 다를 수 있으므로 병합 여부 판단(_merge_
-    keyed_sheets)에 이 값을 쓴다.
+    column을 지정하면 엑셀 열 문자(예: T) 또는 헤더 이름(공백 무시)으로 직접
+    대상 열을 찾는다. label은 실제 헤더 셀 원문이다.
     """
-    id_idx, memo_idx, header_row_idx = _find_memo_header_indices(rows)
+    if column is not None and str(column).strip():
+        col_spec = str(column).strip()
+        id_idx, label_row_idx = _find_label_row(rows)
+        if id_idx is None or label_row_idx < 0:
+            return {"status": "not_found"}
+        header_row = rows[label_row_idx]
+        memo_idx = None
+        if re.fullmatch(r"[A-Za-z]{1,3}", col_spec):
+            cand = _col_index_from_letter(col_spec)
+            if 0 <= cand < max((len(r) for r in rows), default=0):
+                memo_idx = cand
+        if memo_idx is None:
+            norm_target = _normalize_header(col_spec)
+            for idx, cell in enumerate(header_row):
+                if _normalize_header(cell) == norm_target:
+                    memo_idx = idx
+                    break
+        if memo_idx is None:
+            return {"status": "not_found"}
+        raw = header_row[memo_idx].strip() if memo_idx < len(header_row) and header_row[memo_idx] else ""
+        label = raw or _col_letter(memo_idx)
+        return {
+            "status": "ok", "id_idx": id_idx, "header_row_idx": label_row_idx,
+            "memo_idx": memo_idx, "letter": _col_letter(memo_idx), "label": label,
+        }
+
+    id_idx, memo_idx, header_row_idx = _find_memo_header_indices(rows, aliases)
     if id_idx is None or memo_idx is None:
         return {"status": "not_found"}
     row = rows[header_row_idx] if header_row_idx < len(rows) else []
@@ -850,8 +879,8 @@ def _resolve_memo_column(rows) -> dict:
     }
 
 
-def _memo_has_data(rows) -> bool:
-    return _resolve_memo_column(rows)["status"] == "ok"
+def _memo_has_data(rows, aliases=MEMO_HEADER_ALIASES, column=None) -> bool:
+    return _resolve_memo_column(rows, aliases, column=column)["status"] == "ok"
 
 
 def _memo_pairs_from_resolution(rows, resolution):
@@ -874,42 +903,44 @@ def _memo_pairs_from_resolution(rows, resolution):
     return pairs, 0
 
 
-def _parse_memo_from_rows(rows):
-    resolution = _resolve_memo_column(rows)
+def _parse_memo_from_rows(rows, aliases=MEMO_HEADER_ALIASES, column=None):
+    resolution = _resolve_memo_column(rows, aliases, column=column)
     if resolution["status"] != "ok":
         return None
     pairs, _ = _memo_pairs_from_resolution(rows, resolution)
     return pairs, None
 
 
-def parse_memo_xlsx(path, sheet=None):
-    """관찰 메모 xlsx에서 (학번, 메모) 쌍을 추출한다. 시트별로 독립 처리한다 —
-    열 인덱스는 시트마다 다르므로 시트를 넘나들며 재사용하지 않는다.
+def parse_memo_xlsx(path, sheet=None, aliases=MEMO_HEADER_ALIASES, column=None):
+    """관찰 메모(또는 답안 본문) xlsx에서 (학번, 텍스트) 쌍을 추출한다. 시트별로
+    독립 처리한다 — 열 인덱스는 시트마다 다르므로 시트를 넘나들며 재사용하지 않는다.
 
-    --sheet 없이 메모 데이터가 있는 시트가 2개 이상이면 명렬(roster)과 같은
-    논리로 판단한다: 학번 교집합이 없고 메모 열 라벨이 같으면 자동 병합하고,
-    학번이 겹치거나 라벨이 다르면 exit 1로 멈춘다(호출부가 안내).
+    --sheet 없이 데이터가 있는 시트가 2개 이상이면 명렬(roster)과 같은 논리로
+    판단한다: 학번 교집합이 없고 열 라벨이 같으면 자동 병합하고, 학번이 겹치거나
+    라벨이 다르면 exit 1로 멈춘다(호출부가 안내).
+
+    aliases로 찾을 열 이름 집합을 바꿀 수 있다(기본: 관찰 메모 열 이름들).
+    column을 지정하면 엑셀 열 문자(예: T) 또는 헤더 이름으로 직접 열을 찾는다.
 
     반환:
-    - None: 메모 열 헤더('관찰 메모'/'관찰메모'/'메모'/'특기사항' 중 하나, 공백
-      무시)를 찾지 못함(호출부가 exit 1 + 안내로 처리)
+    - None: 대상 열 헤더(aliases 중 하나, 공백 무시)를 찾지 못함(호출부가 exit 1 + 안내로 처리)
     - {"invalid_sheet": True, "sheets": [...]}: --sheet로 지정한 시트가 없음
     - {"sheet_ambiguous": True, "sheets": [...]}: 학번이 겹쳐 자동 병합할 수
       없음(어느 시트 값이 맞는지 알 수 없음)
     - {"label_mismatch": True, "sheets": [{"sheet","letter","label"}, ...]}:
-      시트마다 메모 열의 헤더 텍스트가 달라 같은 의미인지 확인이 필요함
-    - (pairs, 병합시트목록 또는 None): 정상 — pairs는 (학번, 메모) 리스트
+      시트마다 대상 열의 헤더 텍스트가 달라 같은 의미인지 확인이 필요함
+    - (pairs, 병합시트목록 또는 None): 정상 — pairs는 (학번, 텍스트) 리스트
     """
     sheets = _sheets_from_xlsx(path)
-    kind, payload = _pick_data_sheet(sheets, _memo_has_data, sheet=sheet)
+    kind, payload = _pick_data_sheet(sheets, lambda rows: _memo_has_data(rows, aliases, column=column), sheet=sheet)
     if kind == "invalid_sheet":
         return {"invalid_sheet": True, "sheets": payload}
     if kind == "none":
         return None
     if kind == "ok":
-        return _parse_memo_from_rows(payload)
+        return _parse_memo_from_rows(payload, aliases, column=column)
 
-    resolved = [(name, rows, _resolve_memo_column(rows)) for name, rows in payload]
+    resolved = [(name, rows, _resolve_memo_column(rows, aliases, column=column)) for name, rows in payload]
     merge_kind = _merge_keyed_sheets(resolved, _memo_pairs_from_resolution)
     if merge_kind[0] == "id_overlap":
         return {"sheet_ambiguous": True, "sheets": merge_kind[1]}
@@ -1489,9 +1520,19 @@ MAPPING_GLOB = "매핑*.json"
 # 감지 대상에 포함한다. 확인*.html(confirm-html 산출)·검수*.html(검수 화면
 # 산출)은 실명을 담은 보기용 파일이라 같은 그물에 넣는다 — 스킬 폴더의
 # 템플릿(tools/*.html)은 활동 폴더 밖이므로 이 글롭에 걸리지 않는다.
-SENSITIVE_GLOBS = ("매핑*.json", "명렬*.json", "관찰메모*.json", "점수*.json",
-                   "토큰본*.json", "제출자*.json", "검수번들*.json", "검수본*.json",
+# 활동준비(로컬전용)는 실제 경로와 학생 연결을 담으므로 같은 파기 그물에 둔다.
+SENSITIVE_GLOBS = ("매핑*.json", "명렬*.json", "관찰메모*.json", "참고메모*.json", "점수*.json",
+                   "토큰본*.json", "제출자*.json", "제출자*.txt", "검수번들*.json", "검수본*.json",
+                   "배분*.json", "생성계약*.json", "세특실행*.json", "세특작성*.json",
+                   "세특학생묶음*.json", "토큰초안*.json", "토큰확정*.json",
+                   "의미검수*.json", "실명초안*.json", "검수diff(AI용)*.json", ".review_diff_verified.json",
+                   "활동준비(로컬전용)*.json", "생성입력*.json", "책정보*.json",
+                   "페이지매핑*.json", "마스킹안내*.json",
                    "확인*.html", "검수*.html")
+
+# 활동 폴더를 지정해도 결과·작업 폴더에 남은 민감 파일까지 찾는다.
+SENSITIVE_SUBDIRS = ((), ("세특 결과",), ("세특 결과", "작업파일"), ("작업파일",))
+SENSITIVE_WORK_DIRS = ("마스킹사본", "인적크롭", "스캔원본")
 
 
 def save_mapping(mapping: dict, path) -> None:
@@ -1524,9 +1565,15 @@ def detect_stale_artifacts(dir_path) -> list:
     점수·토큰본)을 찾는다(실행 전 점검용). 이름·학번 등 내용은 반환하지 않고
     파일 경로만 반환한다.
     """
-    found: list[Path] = []
-    for pattern in SENSITIVE_GLOBS:
-        found.extend(Path(dir_path).glob(pattern))
+    found: set[Path] = set()
+    for parts in SENSITIVE_SUBDIRS:
+        base = Path(dir_path).joinpath(*parts)
+        for pattern in SENSITIVE_GLOBS:
+            found.update(base.glob(pattern))
+        for dname in SENSITIVE_WORK_DIRS:
+            sub = base / dname
+            if sub.is_dir():
+                found.update(p for p in sub.rglob("*") if p.is_file())
     return sorted(found)
 
 
@@ -1543,6 +1590,21 @@ def destroy_artifacts(dir_path) -> list[str]:
     for path in detect_stale_artifacts(dir_path):
         path.unlink()
         destroyed.append(path.name)
+    for parts in SENSITIVE_SUBDIRS:
+        base = Path(dir_path).joinpath(*parts)
+        for dname in SENSITIVE_WORK_DIRS:
+            sub = base / dname
+            if sub.is_dir():
+                for child in sorted(sub.rglob("*"), reverse=True):
+                    if child.is_dir():
+                        try:
+                            child.rmdir()
+                        except OSError:
+                            pass
+                try:
+                    sub.rmdir()
+                except OSError:
+                    pass
     return destroyed
 
 
@@ -1993,7 +2055,16 @@ def _cmd_roster(args) -> int:
     return 0
 
 
-def _load_submitted_ids(args) -> list[str]:
+def _load_submitted_ids(args, roster: dict) -> list[str]:
+    if getattr(args, "submitted_all", False):
+        return [str(s.get("학번", "")) for s in roster.get("students", []) if s.get("학번")]
+    if getattr(args, "submitted_from_answers", None):
+        ans_path = Path(args.submitted_from_answers)
+        result = parse_memo_xlsx(ans_path, sheet=getattr(args, "sheet", None), aliases=ANSWER_HEADER_ALIASES)
+        if result is None or isinstance(result, dict):
+            raise ValueError("답안 xlsx에서 제출자 학번을 추출하지 못했습니다(학번·본문 열과 시트를 확인하세요).")
+        pairs, _ = result
+        return [str(sid).strip() for sid, body in pairs if str(sid).strip() and str(body).strip()]
     if args.submitted:
         return [s.strip() for s in args.submitted.split(",") if s.strip()]
     with open(args.submitted_from, encoding="utf-8-sig") as f:
@@ -2002,7 +2073,7 @@ def _load_submitted_ids(args) -> list[str]:
 
 def _cmd_issue(args) -> int:
     roster = _read_json(args.roster)
-    submitted_ids = _load_submitted_ids(args)
+    submitted_ids = _load_submitted_ids(args, roster)
     existing = None
     if Path(args.out).exists():
         existing = _read_json(args.out)
@@ -2124,13 +2195,16 @@ def _cmd_memo(args) -> int:
         if _xlsx_is_empty(input_path):
             print("메모 파일이 비어 있습니다.")
             return 1
-        result = parse_memo_xlsx(input_path, sheet=args.sheet)
+        result = parse_memo_xlsx(input_path, sheet=args.sheet, column=getattr(args, "column", None))
         sheet_error = _sheet_error_message(result)
         if sheet_error is not None:
             print(sheet_error)
             return 1
         if result is None:
-            print("메모 열 헤더를 '관찰 메모'로 지정해 주세요")
+            if getattr(args, "column", None):
+                print(f"지정한 메모 열('{args.column}')을 찾지 못했습니다.")
+            else:
+                print("메모 열 헤더를 '관찰 메모'로 지정해 주세요")
             return 1
         pairs, merged_sheets = result
     elif suffix in (".txt", ".md"):
@@ -2186,6 +2260,108 @@ def _cmd_memo(args) -> int:
         f"관찰 메모: {len(out_items)}건 수집{merge_note}({excluded}건은 매핑 없음으로 제외). "
         f"본문 이름 치환 경고 {total_warnings}건, 학번 유출 0건."
     )
+    return 0
+
+
+def _cmd_answers(args) -> int:
+    """학번·본문 열이 이미 있는 답안 xlsx(예: OCR 결과 종합본)를 바로 토큰화한다.
+
+    개별 파일이 아니라 반 전체가 한 표(학번/이름/본문 열)로 정리된 답안을
+    별도 원본 JSON 중간 산출물 없이 곧장 토큰본으로 만들기 위한 명령이다.
+    mask와 달리 원본 xlsx를 입력으로 받아 에이전트가 raw 답안 파일을 직접
+    열 필요를 없앤다 — 여기서 토큰화한 결과만 넘긴다.
+    """
+    roster = _read_json(args.roster)
+    mapping = _read_json(args.mapping)
+
+    short = count_short_names(roster)
+    if short > 0:
+        print(SHORT_NAME_BLOCK_MESSAGE.format(n=short))
+        return 1
+
+    input_path = Path(args.input)
+    if _looks_like_legacy_xls(input_path):
+        print(f"구형 .xls 파일입니다. 엑셀에서 '{input_path.name}'을 xlsx로 다시 저장해 주세요.")
+        return 1
+    if input_path.suffix.lower() != ".xlsx":
+        print("지원하지 않는 입력 형식입니다. xlsx 파일을 사용해 주세요.")
+        return 1
+    if _xlsx_is_empty(input_path):
+        print("답안 파일이 비어 있습니다.")
+        return 1
+
+    result = parse_memo_xlsx(input_path, sheet=args.sheet, aliases=ANSWER_HEADER_ALIASES)
+    sheet_error = _sheet_error_message(result)
+    if sheet_error is not None:
+        print(sheet_error)
+        return 1
+    if result is None:
+        print(f"답안 본문 열 헤더를 {sorted(ANSWER_HEADER_ALIASES)} 중 하나로 지정해 주세요")
+        return 1
+    pairs, merged_sheets = result
+
+    title_by_sid: dict[str, str] = {}
+    title_col = getattr(args, "title_column", None)
+    if title_col:
+        t_res = parse_memo_xlsx(input_path, sheet=args.sheet, column=title_col)
+        if isinstance(t_res, tuple):
+            for sid, title in t_res[0]:
+                if str(title).strip():
+                    title_by_sid[str(sid)] = str(title).strip()
+
+    if not pairs:
+        print(
+            "답안을 한 건도 읽지 못했습니다. 답안 본문 열 헤더가 "
+            f"{sorted(ANSWER_HEADER_ALIASES)} 중 하나인지 확인해 주세요."
+        )
+        return 1
+
+    out_items = []
+    excluded = 0
+    total_warnings = 0
+    for sid, body in pairs:
+        token = mapping.get("map", {}).get(str(sid))
+        if token is None:
+            excluded += 1
+            continue
+        title = title_by_sid.get(str(sid), "")
+        full_body = f"[제목] {title}\n\n{body}" if title else body
+        text, warnings = pseudonymize_text(full_body, roster, mapping, owner_id=str(sid))
+        total_warnings += len(warnings)
+        out_items.append({"토큰": token, "본문": text})
+
+    leak_count = 0
+    for item in out_items:
+        issues = scan_leak(item["본문"], roster, scope="본문")
+        leak_count += sum(1 for level, code, _ in issues if level == "FAIL" and code == "ID_LEAK")
+
+    if leak_count > 0:
+        print(f"답안 처리 중단: 학번 유출 {leak_count}건이 발견되어 저장하지 않았습니다.")
+        return 1
+
+    existing = None
+    out_path = Path(args.out)
+    if out_path.exists():
+        existing = _read_json(out_path)
+    if existing and existing.get("items"):
+        merged = {item["토큰"]: item for item in existing["items"]}
+        for item in out_items:
+            merged[item["토큰"]] = item
+        out_items = list(merged.values())
+
+    _write_json({"items": out_items}, args.out)
+
+    merge_note = f" ({len(merged_sheets)}개 시트 합침)" if merged_sheets else ""
+
+    if not out_items:
+        print(f"수집 0건{merge_note} — 읽은 답안 {excluded}건이 모두 매핑에 없는 학번입니다(미제출자 확인 필요).")
+        return 0
+
+    print(
+        f"답안 토큰화: {len(out_items)}건 처리{merge_note}({excluded}건은 매핑 없음으로 제외). "
+        f"본문 이름 치환 경고 {total_warnings}건, 학번 유출 0건."
+    )
+    print(DETECTION_LIMIT_WARNING)
     return 0
 
 
@@ -2874,6 +3050,7 @@ def _cmd_finalize(args) -> int:
 # ---------------------------------------------------------------------------
 
 _BIGO_REVIEW_KEYWORDS = ("검토 필요", "추정", "교정", "확인")
+_VAGUE_SEMANTIC_REVIEW_CODES = {"TEACHER_REVIEW"}
 
 
 def _normalize_review_contract(student: dict) -> tuple[list, list, list[dict]]:
@@ -2932,7 +3109,7 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
     금지어·금지문자를 표시할 수 있게 그대로 싣는다.
 
     우선검토(판단이 필요해 검수 순서를 앞당길 사유)에는 최소한 다음을 담는다:
-    예외 학생, 비고에 '검토 필요'/'추정'/'교정'/'확인' 포함, 바이트가 상한의
+    예외 답안 확인, 비고에 '검토 필요'/'추정'/'교정'/'확인' 포함, 바이트가 상한의
     95% 이상이거나 목표의 60% 이하, 매핑에 토큰이 없음. 해당 없으면 빈 목록.
     """
     profile = profile or {}
@@ -2971,7 +3148,8 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
                 "학번": sid,
                 "이름": s.get("이름", ""),
                 "반": 반,
-                "톤등급": s.get("톤등급", ""),
+                "평가수준": s.get("평가수준", s.get("톤등급", "")),
+                "톤등급": s.get("평가수준", s.get("톤등급", "")),  # 구형 UI 호환
                 "핵심소재": s.get("핵심소재", ""),
                 "세특": s.get("세특", ""),
                 "비고": s.get("비고", ""),
@@ -2988,7 +3166,7 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
                     structured_reasons.append(reason)
 
             if entry["예외"]:
-                add_reason("EXEMPT", "예외 학생")
+                add_reason("EXEMPT", "예외 답안 확인")
             비고 = entry["비고"] or ""
             for kw in _BIGO_REVIEW_KEYWORDS:
                 if kw in 비고:
@@ -3029,8 +3207,12 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
                 entry["의미검수"] = semantic
                 for result in semantic:
                     if result.get("verdict") == "REVIEW":
-                        add_reason(str(result.get("code") or "REWRITE_LIMIT"),
-                                   str(result.get("reason") or "의미 검수 필요"),
+                        code = str(result.get("code") or "REWRITE_LIMIT")
+                        # 구형 포괄 판정은 감사 이력에는 남기되 우선 검수
+                        # 딱지로 승격하지 않는다. 예외은 학생 단위 EXEMPT 하나로 표시한다.
+                        if code in _VAGUE_SEMANTIC_REVIEW_CODES:
+                            continue
+                        add_reason(code, str(result.get("reason") or "의미 검수 필요"),
                                    result.get("pair_id"))
 
             entry["우선검수사유"] = structured_reasons
@@ -3118,6 +3300,27 @@ def _cmd_check_review_diff(args) -> int:
         print(f"검수 diff 전송 차단: 개인정보 의심 {sum(result['counts'].values())}건({summary}).")
         print("검수 화면에서 수정문·메모의 실명·학번·이메일을 제거한 뒤 다시 저장하세요.")
         return 1
+    import hashlib
+    from datetime import datetime, timezone
+
+    diff_path = Path(args.input).resolve()
+    sha = hashlib.sha256(diff_path.read_bytes()).hexdigest()
+    work_dir = diff_path.parent / "작업파일"
+    stamp_dir = work_dir if work_dir.is_dir() else diff_path.parent
+    stamp_path = stamp_dir / ".review_diff_verified.json"
+    stamp_path.write_text(
+        json.dumps(
+            {
+                "file": diff_path.name,
+                "sha256": sha,
+                "verified_at": datetime.now(timezone.utc).isoformat(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     print("검수 diff 개인정보 검사: 구조 필드·수정문·메모 노출 0건. AI용 diff만 회수할 수 있습니다.")
     print(DETECTION_LIMIT_WARNING)
     return 0
@@ -3166,6 +3369,13 @@ def main(argv=None) -> int:
     group = p_issue.add_mutually_exclusive_group(required=True)
     group.add_argument("--submitted", help="쉼표로 구분한 제출자 학번 목록")
     group.add_argument("--submitted-from", help="제출자 학번이 한 줄에 하나씩 있는 텍스트 파일")
+    group.add_argument(
+        "--submitted-from-answers",
+        help="답안 원본 xlsx에서 본문이 채워진 제출자 학번을 직접 추출한다(중간 텍스트 파일 불필요)",
+    )
+    group.add_argument("--submitted-all", action="store_true",
+                        help="명단 전원을 제출자로 처리한다(교사가 전원 제출·평가완료를 확인한 경우 전용)")
+    p_issue.add_argument("--sheet", help="--submitted-from-answers 사용 시 처리할 시트명(선택)")
     p_issue.add_argument("--out", required=True, help="매핑.json 저장 경로(기존 파일이 있으면 재사용·추가 발급)")
     p_issue.set_defaults(func=_cmd_issue)
 
@@ -3182,12 +3392,35 @@ def main(argv=None) -> int:
     p_memo.add_argument("--mapping", required=True, help="매핑.json 경로")
     p_memo.add_argument("--out", required=True, help="관찰메모.json 저장 경로")
     p_memo.add_argument(
+        "--column",
+        help="메모 열(엑셀 열 문자 T 등 또는 헤더 이름, 기본: 관찰 메모/메모 등 자동 탐지)",
+    )
+    p_memo.add_argument(
         "--sheet",
         help="처리할 시트명을 지정한다(xlsx 입력 전용). 지정하지 않으면 메모 데이터가 있는 "
              "시트가 1개일 때 자동 진행하고, 2개 이상이면 학번이 겹치지 않고 헤더가 같을 때 "
              "자동으로 합쳐 진행한다. 학번이 겹치거나 헤더가 다르면 exit 1로 멈춘 뒤 안내한다",
     )
     p_memo.set_defaults(func=_cmd_memo)
+
+    p_answers = sub.add_parser(
+        "answers", help="학번·본문 열이 있는 답안 xlsx를 곧장 토큰화(파일 입력 전용)"
+    )
+    p_answers.add_argument("input", help="답안 원본 xlsx(학번·본문 열 포함, 예: OCR 결과 종합본)")
+    p_answers.add_argument("--roster", required=True, help="명렬.json 경로")
+    p_answers.add_argument("--mapping", required=True, help="매핑.json 경로")
+    p_answers.add_argument("--out", required=True, help="토큰본.json 저장 경로(기존 파일이 있으면 토큰 단위로 병합)")
+    p_answers.add_argument(
+        "--title-column",
+        help="제목 열(엑셀 열 문자 D 또는 '제목' 등). 지정하면 '[제목] ...' 형태로 본문 앞에 합쳐 함께 가명화한다",
+    )
+    p_answers.add_argument(
+        "--sheet",
+        help="처리할 시트명을 지정한다. 지정하지 않으면 답안 데이터가 있는 시트가 1개일 때 "
+             "자동 진행하고, 2개 이상이면 학번이 겹치지 않고 헤더가 같을 때 자동으로 합쳐 "
+             "진행한다. 학번이 겹치거나 헤더가 다르면 exit 1로 멈춘 뒤 안내한다",
+    )
+    p_answers.set_defaults(func=_cmd_answers)
 
     p_score = sub.add_parser("score", help="채점표 점수 토큰화(파일 입력 전용)")
     p_score.add_argument(

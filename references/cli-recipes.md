@@ -2,45 +2,119 @@
 
 아래 이름은 예시다. 실제 활동 폴더의 확정 경로를 명시하고, 명렬·매핑·실명 산출물의 내용을 에이전트가 직접 열지 않는다. 각 명령이 0이 아닌 종료코드를 내면 다음 단계로 가지 않는다.
 
+## 파일 위치
+
+산출물을 활동 폴더에 흩어 놓지 않는다.
+
+- `<결과>` = `<활동폴더>/세특 결과`: 교사가 여는 파일만 둔다(`검수.html`, `확인.html`, `세특초안.xlsx`, 확정본).
+- `<작업>` = `<결과>/작업파일`: 그 밖의 모든 입력 사본·중간 산출물·상태 파일을 둔다. 임시로 만든 변환 파일도 여기에만 두고, 이름은 파기 대상 패턴(`생성입력*.json`, `책정보*.json` 등)을 따른다.
+- 첫 명령 전에 `<작업>` 폴더를 만든다. 예전처럼 활동 폴더 바로 아래에 있는 진행 중 작업은 그 위치에서 이어간다.
+- 한 폴더에 활동이 여러 개면 활동마다 하위 활동 폴더를 따로 지정한다.
+
 ## 입력과 가명화
+
+먼저 교사가 지정한 활동 폴더의 준비 상태를 확인한다. 준비 이력이 없거나 입력이 바뀌었을 때만 로컬 준비실을 연다. 준비가 끝났고 입력이 그대로면 문장 인터뷰로 바로 간다. 수동 재확인은 `--force`를 붙인다.
+
+```powershell
+python scripts/prepare_activity.py status --activity "<활동폴더>"
+python scripts/prepare_activity.py serve --activity "<활동폴더>"
+python scripts/prepare_activity.py serve --activity "<활동폴더>" --force
+python scripts/prepare_activity.py scan --activity "<활동폴더>"
+python scripts/prepare_activity.py inspect --activity "<활동폴더>"
+python scripts/prepare_activity.py sync-roster --activity "<활동폴더>"
+python scripts/prepare_activity.py tokenize-answers --activity "<활동폴더>"
+python scripts/prepare_activity.py tokenize-score --activity "<활동폴더>" --column "<총점열>"
+python scripts/prepare_activity.py tokenize-memo --activity "<활동폴더>" --column "<메모열>"
+python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --preview
+python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --mask-box "0.0,0.0,1.0,0.14" --pages-per-student 1
+```
+
+준비 완료 뒤 에이전트는 `<작업>/활동준비요약(AI용).json`과 `prepare_activity.py inspect`의 비식별 출력만 읽는다. `<작업>/활동준비(로컬전용).json`은 실제 경로·실명·학번을 담으므로 열지 않고, 위 `prepare_activity.py` 명령들이 로컬에서 직접 읽어 가명화·마스킹까지 처리한다. 아래 `pseudonymize.py` 단독 명령은 준비실 없이 개별 파일을 직접 지정할 때 사용한다.
 
 ```powershell
 python scripts/pseudonymize.py detect --dir "<활동폴더>"
-python scripts/pseudonymize.py roster "<명단.xlsx>" --out "<활동폴더>/명렬.json" --profile "<활동폴더>/활동프로파일.json"
-python scripts/pseudonymize.py confirm-html --roster "<활동폴더>/명렬.json" --out "<활동폴더>/확인.html"
-python scripts/pseudonymize.py issue --roster "<활동폴더>/명렬.json" --submitted-from "<제출자학번.txt>" --out "<활동폴더>/매핑.json"
-python scripts/pseudonymize.py mask "<학생본문.json>" --roster "<활동폴더>/명렬.json" --mapping "<활동폴더>/매핑.json" --out "<활동폴더>/토큰본.json"
-python scripts/pseudonymize.py memo "<관찰메모.xlsx>" --roster "<활동폴더>/명렬.json" --mapping "<활동폴더>/매핑.json" --out "<활동폴더>/관찰메모.json"
+python scripts/pseudonymize.py roster "<명단.xlsx>" --out "<작업>/명렬.json" --profile "<작업>/활동프로파일.json"
+python scripts/pseudonymize.py confirm-html --roster "<작업>/명렬.json" --out "<결과>/확인.html"
+python scripts/pseudonymize.py issue --roster "<작업>/명렬.json" --submitted-from-answers "<답안.xlsx>" --out "<작업>/매핑.json"
+python scripts/pseudonymize.py answers "<답안.xlsx>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --title-column "제목" --out "<작업>/토큰본.json"
+python scripts/pseudonymize.py mask "<학생본문.json>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --out "<작업>/토큰본.json"
+python scripts/pseudonymize.py memo "<관찰메모.xlsx>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --column "관찰 메모" --out "<작업>/관찰메모.json"
 ```
 
 점수 열·시트·평가요소는 교사가 확정한 값만 넣는다. 요소별 점수는 `--element-column "요소명=C"`를 반복하고, 총점도 필요하면 `--column`을 함께 쓴다.
 
 ```powershell
-python scripts/pseudonymize.py score "<채점표.xlsx>" --roster "<활동폴더>/명렬.json" --mapping "<활동폴더>/매핑.json" --out "<활동폴더>/점수.json" --column "총점" --element-column "근거 활용=C"
+python scripts/pseudonymize.py score "<채점표.xlsx>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --out "<작업>/점수.json" --column "총점" --element-column "근거 활용=C"
 ```
 
 ## 토큰 초안 검증과 실명 저장
 
 ```powershell
-python scripts/verify_seteuk.py "<토큰초안.json>" --profile "<활동폴더>/활동프로파일.json" --sources "<활동폴더>/토큰본.json"
-python scripts/verify_seteuk.py "<의미검수병합초안.json>" --profile "<활동폴더>/활동프로파일.json" --sources "<활동폴더>/토큰본.json" --require-semantic-review
-python scripts/pseudonymize.py finalize "<의미검수병합초안.json>" --roster "<활동폴더>/명렬.json" --mapping "<활동폴더>/매핑.json" --out "<활동폴더>/실명초안.json"
-python scripts/verify_seteuk.py "<활동폴더>/실명초안.json" --profile "<활동폴더>/활동프로파일.json" --roster "<활동폴더>/명렬.json" --mapping "<활동폴더>/매핑.json" --submitted "<활동폴더>/토큰본.json" --expected-count <확정인원> --save "<활동폴더>/세특초안.xlsx"
+python scripts/verify_seteuk.py "<토큰초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json"
+python scripts/verify_seteuk.py "<의미검수병합초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json" --require-semantic-review
+python scripts/pseudonymize.py finalize "<의미검수병합초안.json>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --out "<작업>/실명초안.json"
+python scripts/verify_seteuk.py "<작업>/실명초안.json" --profile "<작업>/활동프로파일.json" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --submitted "<작업>/매핑.json" --expected-count <확정인원> --save "<결과>/세특초안.xlsx"
+```
+
+## 전체 초안 생성과 자동 재개
+
+활동 폴더를 확정한 직후 작성 중인 상태를 비재귀 탐지한다. 하나면 이미 저장된 학생은 건너뛰고 남은 학생부터 이어간다. 여러 개이거나 `STALE`이면 사용자에게 확인받는다.
+
+```powershell
+python scripts/manage_run.py discover --dir "<활동폴더>"
+python scripts/manage_run.py status --state "<작업>/세특작성상태.json"
+```
+
+구조 시연 승인 뒤 `생성계약.json`을 한 번 만들고, 반·맥락·답안 길이로 학생 묶음을 자동 편성한다. 기본은 5명이며 긴 답안은 3~4명으로 줄인다. 모든 토큰을 중복·누락 없이 정확히 한 학생 묶음에 배정한다.
+
+```powershell
+python scripts/manage_run.py plan --source "<작업>/토큰본.json" --out "<작업>/배분.json" --max-students 5 --max-chars 24000
+```
+
+```json
+{
+  "묶음1": {"맥락키": "C-001", "학생": ["S-0001", "S-0002"]},
+  "묶음2": {"맥락키": "C-002", "학생": ["S-0003"]}
+}
+```
+
+`생성계약.json`에는 활동프로파일과 승인된 위키에서 이번 실행에 실제로 쓰는 값만 둔다. 학생 원문·실명·학번·매핑은 넣지 않는다.
+
+```powershell
+python scripts/manage_run.py prepare --activity "<활동명>" --source "<작업>/토큰본.json" --plan "<작업>/배분.json" --contract "<작업>/생성계약.json" --out-dir "<작업>" --state "<작업>/세특작성상태.json"
+```
+
+모델은 `세특학생묶음-XX.json` 하나만 사용해 학생별 JSON을 호출 1회에 작성한다. 셀·임시 스크립트·자체 검증·반복 수정은 하지 않는다. 응답을 받으면 즉시 `세특작성결과-XX.json`에 저장하고 상태에 반영한다.
+
+```powershell
+python scripts/manage_run.py save --state "<작업>/세특작성상태.json" --batch "묶음1" --artifact "<작업>/세특작성결과-01.json"
+python scripts/manage_run.py fail --state "<작업>/세특작성상태.json" --group "묶음2" --code "GENERATION_LIMIT"
+```
+
+전체 학생 묶음을 원본의 반·학생 순서로 병합하고 전수 반복도를 점검한다. `quality`의 결과는 FAIL이 아니라 교사가 우선 확인할 품질 신호다.
+
+```powershell
+python scripts/manage_run.py merge --state "<작업>/세특작성상태.json" --out "<작업>/토큰초안_전체.json"
+python scripts/manage_run.py quality --drafts "<작업>/토큰초안_전체.json"
+python scripts/manage_run.py finish --state "<작업>/세특작성상태.json" --artifact "<작업>/토큰초안_전체.json"
 ```
 
 ## 교사 검수와 AI용 diff 회수
 
 ```powershell
-python scripts/pseudonymize.py review-bundle --drafts "<활동폴더>/실명초안.json" --mapping "<활동폴더>/매핑.json" --sources "<활동폴더>/토큰본.json" --profile "<활동폴더>/활동프로파일.json" --out "<활동폴더>/검수번들.json"
-python scripts/make_review_html.py "<활동폴더>/검수번들.json" --out "<활동폴더>/검수.html"
-python scripts/pseudonymize.py check-review-diff "<활동폴더>/검수diff(AI용).json" --roster "<활동폴더>/명렬.json"
+python scripts/pseudonymize.py review-bundle --drafts "<작업>/실명초안.json" --mapping "<작업>/매핑.json" --sources "<작업>/토큰본.json" --profile "<작업>/활동프로파일.json" --out "<작업>/검수번들.json"
+python scripts/make_review_html.py "<작업>/검수번들.json" --out "<결과>/검수.html"
+python scripts/serve_review.py --activity "<활동폴더>"
+python scripts/pseudonymize.py check-review-diff "<결과>/검수diff(AI용).json" --roster "<작업>/명렬.json"
 ```
 
-마지막 검사가 통과한 뒤에만 AI용 diff를 읽는다. 실명 검수본은 읽지 않는다.
+`serve_review.py`는 `127.0.0.1` 로컬 전용 자동 저장 서버로 `검수.html`을 띄우며, 수정·완료·승인 시 팝업 없이 `<결과>/검수diff(AI용).json` → `<결과>/검수본(실명·보관용).json` 순서로 원자적 자동 저장하고 `<작업>/검수본_임시상태.json`(파기 대상)에 복원 상태를 보관한다. 검수가 끝나면 서버를 종료한 뒤 `check-review-diff`를 실행한다. 마지막 검사가 통과한 뒤에만 AI용 diff를 읽는다. 실명 검수본은 읽지 않는다.
 
 ## 승인 후 파기
 
-먼저 목록만 확인하고, 교사가 그 목록을 승인한 뒤 같은 폴더에 `--yes`를 붙인다. 비재귀이므로 민감 임시 산출물이 지정 활동 폴더 밖에 있으면 먼저 안전한 위치와 범위를 확인한다.
+`--dir`에 활동 폴더를 주면 `세특 결과`와 `작업파일`까지 함께 찾는다.
+
+먼저 목록만 확인하고, 교사가 그 목록을 승인한 뒤 같은 폴더에 `--yes`를 붙인다. 그 밖의 하위 폴더는 보지 않으므로 민감 임시 산출물이 다른 곳에 있으면 먼저 안전한 위치와 범위를 확인한다.
 
 ```powershell
 python scripts/pseudonymize.py destroy --dir "<활동폴더>"

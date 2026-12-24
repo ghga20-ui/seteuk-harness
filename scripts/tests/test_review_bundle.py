@@ -11,6 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pseudonymize as P
+
 SCRIPT = str(Path(__file__).resolve().parents[1] / "pseudonymize.py")
 RULES_PATH = Path(__file__).resolve().parents[2] / "wiki" / "규칙.json"
 
@@ -180,7 +183,7 @@ def test_priority_review_reasons_cover_each_category(tmp_path):
     by_id = {s["학번"]: s for s in saved["students"]}
 
     assert by_id["10101"]["우선검토"] == []
-    assert "예외 학생" in by_id["10102"]["우선검토"]
+    assert "예외 답안 확인" in by_id["10102"]["우선검토"]
     assert any("검토 필요" in r for r in by_id["10103"]["우선검토"])
     assert any("상한" in r for r in by_id["10104"]["우선검토"])
     assert any("부족" in r or "미달" in r for r in by_id["10105"]["우선검토"])
@@ -213,6 +216,46 @@ def test_bigo_keywords_추정_교정_확인_also_trigger_review(tmp_path):
     assert by_id["10101"]["우선검토"]
     assert by_id["10102"]["우선검토"]
     assert by_id["10103"]["우선검토"]
+
+
+def test_vague_teacher_review_is_preserved_but_not_promoted_to_priority():
+    drafts = {"classes": [{"name": "1반", "students": [{
+        "학번": "10101", "이름": "김가상", "핵심소재": "가상 작품",
+        "평가수준": "중", "세특": "정상 분량의 초안을 작성함.",
+        "비고": "", "예외": False,
+        "짝": [{"id": "P1", "세특": "초안을 작성함", "원문": "작성함"}],
+        "의미검수": [{
+            "pair_id": "P1", "verdict": "REVIEW", "code": "TEACHER_REVIEW",
+            "reason": "근거의 충분성 또는 예외 상태를 교사가 확인할 필요가 있음",
+        }],
+    }]}]}
+    bundle = P.build_review_bundle(
+        drafts, {"map": {"10101": "S-1111"}},
+        profile={"목표바이트": 20, "상한바이트": 760},
+        rules={"금지어휘": [], "금지문자패턴": "$^"},
+    )
+    saved = bundle["students"][0]
+    assert saved["의미검수"][0]["code"] == "TEACHER_REVIEW"
+    assert all(r["code"] != "TEACHER_REVIEW" for r in saved["우선검수사유"])
+
+
+def test_exempt_student_gets_one_student_level_reason_not_pair_repeats():
+    drafts = {"classes": [{"name": "1반", "students": [{
+        "학번": "10101", "이름": "김가상", "핵심소재": "", "평가수준": "하",
+        "세특": "예외 답안에서 확인된 내용을 정리함.", "비고": "", "예외": True,
+        "짝": [{"id": "P1"}, {"id": "P2"}],
+        "의미검수": [
+            {"pair_id": "P1", "verdict": "REVIEW", "code": "TEACHER_REVIEW", "reason": "포괄 사유"},
+            {"pair_id": "P2", "verdict": "REVIEW", "code": "TEACHER_REVIEW", "reason": "포괄 사유"},
+        ],
+    }]}]}
+    bundle = P.build_review_bundle(
+        drafts, {"map": {"10101": "S-1111"}},
+        profile={"목표바이트": 20, "상한바이트": 760},
+        rules={"금지어휘": [], "금지문자패턴": "$^"},
+    )
+    reasons = bundle["students"][0]["우선검수사유"]
+    assert reasons == [{"code": "EXEMPT", "설명": "예외 답안 확인"}]
 
 
 # ---------------------------------------------------------------------------

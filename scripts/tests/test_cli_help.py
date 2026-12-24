@@ -18,6 +18,12 @@ CLIS = {
     ],
     "verify_seteuk.py": [],
     "extract_sources.py": [],
+    "manage_run.py": ["plan", "prepare", "status", "complete", "save", "merge", "quality", "finish", "discover", "fail"],
+    "prepare_activity.py": [
+        "scan", "serve", "status", "inspect", "sync-roster",
+        "tokenize-answers", "tokenize-score", "tokenize-memo", "mask-pages", "serve-mask",
+        "merge-transcriptions",
+    ],
 }
 
 # CLI가 없는 라이브러리 모듈. 손글씨 이미지 마스킹은 아직 함수 직접 호출이라
@@ -55,3 +61,23 @@ def test_every_subcommand_help_works():
         proc = _run(script, sub, "--help")
         assert proc.returncode == 0, f"{sub} --help 실패: {proc.stderr[:300]}"
         assert proc.stdout.strip(), f"{sub} --help 출력 없음"
+
+
+def test_manage_run_subcommand_help_works():
+    script = str(SCRIPTS / "manage_run.py")
+    top = _run(script, "--help").stdout
+    for sub in CLIS["manage_run.py"]:
+        assert sub in top
+        proc = _run(script, sub, "--help")
+        assert proc.returncode == 0, f"manage_run.py {sub} --help failed: {proc.stderr[:300]}"
+        assert proc.stdout.strip()
+
+
+def test_prepare_activity_subcommand_help_works():
+    script = str(SCRIPTS / "prepare_activity.py")
+    top = _run(script, "--help").stdout
+    for sub in CLIS["prepare_activity.py"]:
+        assert sub in top
+        proc = _run(script, sub, "--help")
+        assert proc.returncode == 0, f"prepare_activity.py {sub} --help failed: {proc.stderr[:300]}"
+        assert proc.stdout.strip()

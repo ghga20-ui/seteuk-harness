@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="세특결은 근거로 쓰고, 교사의 방식으로 다듬는 단일 수행 활동 기반 범교과 세특 작성 도구입니다.">
+  <meta name="theme-color" content="#f3f3f1">
+  <title>세특결 — 근거로 쓰고, 교사의 방식으로 다듬는 세특 작성 도구</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='14' y='14' width='72' height='72' fill='%23c8371a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <!--
+    THESIS: 세특 생성기가 아니라 교사의 판단이 이어지는 작업 과정을 첫 화면부터 증명한다. 기능 카드가 늘어선 흔한 AI 소개 페이지를 거부한다.
+    OWN-WORLD: F+의 회백색 작업면, 백색 편집면, 먹색 대형 활자, 1px 선, 판단에만 쓰는 주홍 신호를 계승한다.
+    STORY: 방문자는 인터뷰·근거 확인·검수 후 학습을 체험하고, 개인정보 경계를 이해한 뒤 설치 문장을 복사한다.
+    FIRST VIEWPORT: 왼쪽 8칸에 세 줄 대형 명제, 오른쪽 3칸에 설명과 두 행동을 두고 바로 아래에 네 단계 흐름을 붙인다.
+    FORM: 인터뷰로 확정한 단일 세로 흐름. 기존 F+ 세계를 확장한 소개용 Persuade 표면이다.
+    FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
+  -->
+
+  <a class="skip-link" href="#main">본문으로 바로가기</a>
+
+  <header class="site-header">
+    <div class="frame nav-row">
+      <a class="brand" href="#top" aria-label="세특결 처음으로">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>세특결</span>
+      </a>
+      <nav class="nav-links" aria-label="주요 메뉴">
+        <a href="#flow">작동 방식</a>
+        <a href="#experience">직접 보기</a>
+        <a href="#privacy">개인정보</a>
+        <a href="#start">사용하기</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero frame" id="top" aria-labelledby="hero-title">
+      <h1 id="hero-title">
+        <span class="hero-line"><span>교사와 이야기하고,</span></span>
+        <span class="hero-line"><span>근거를 확인하며,</span></span>
+        <span class="hero-line"><span>선생님의 방식으로 자랍니다<span class="signal">.</span></span></span>
+      </h1>
+      <div class="hero-side">
+        <p class="hero-summary">수행평가 자료와 교사의 평가를 바탕으로 세특 초안을 만들고, 문장마다 확인할 근거를 함께 보여줍니다.</p>
+        <p class="hero-note">AI가 초안을 돕지만 평가와 최종 판단은 교사가 합니다.</p>
+        <div class="hero-actions">
+          <a class="text-action" href="#experience">작동 장면 보기 <span aria-hidden="true">→</span></a>
+          <a class="text-action secondary" href="#start">사용해 보기 <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="flow-section" id="flow" aria-labelledby="flow-title">
+      <div class="frame">
+        <div class="section-heading split-heading">
+          <h2 id="flow-title">한 번의 수행 활동을<br>네 단계로 다룹니다.</h2>
+          <p>처음에는 전체 흐름만 살펴보세요. 각 단계를 열면 실제로 교사가 결정하는 내용과 도구가 맡는 일을 확인할 수 있습니다.</p>
+        </div>
+
+        <div class="flow-grid" data-accordion>
+          <article class="flow-item">
+            <button class="flow-trigger" type="button" aria-expanded="true" aria-controls="flow-panel-1">
+              <span class="flow-count">첫째</span>
+              <span class="flow-name">함께 기준 정하기</span>
+              <span class="flow-toggle" aria-hidden="true"></span>
+            </button>
+            <div class="flow-panel" id="flow-panel-1">
+              <p>활동명, 분량, 평가 강도, 예외 처리부터 묻습니다. 같은 학생 자료로 서로 다른 문장 구조를 비교하고, 수준별 표본을 승인한 뒤 전체 작성을 시작합니다.</p>
+            </div>
+          </article>
+          <article class="flow-item">
+            <button class="flow-trigger" type="button" aria-expanded="false" aria-controls="flow-panel-2">
+              <span class="flow-count">둘째</span>
+              <span class="flow-name">근거로 초안 만들기</span>
+              <span class="flow-toggle" aria-hidden="true"></span>
+            </button>
+            <div class="flow-panel" id="flow-panel-2" hidden>
+              <p>학생이 실제로 선택하고, 비교하고, 연결하고, 고친 과정을 찾습니다. 교사의 채점 결과에 맞춰 표현의 강도를 조절하며, 자료에 없는 성장과 태도는 만들지 않습니다.</p>
+            </div>
+          </article>
+          <article class="flow-item">
+            <button class="flow-trigger" type="button" aria-expanded="false" aria-controls="flow-panel-3">
+              <span class="flow-count">셋째</span>
+              <span class="flow-name">교사가 검수하기</span>
+              <span class="flow-toggle" aria-hidden="true"></span>
+            </button>
+            <div class="flow-panel" id="flow-panel-3" hidden>
+              <p>학생 원문과 세특 초안을 나란히 보여주고, 같은 번호로 근거를 연결합니다. 근거가 없거나 다시 확인해야 하는 문장은 우선 검수로 표시합니다.</p>
+            </div>
+          </article>
+          <article class="flow-item">
+            <button class="flow-trigger" type="button" aria-expanded="false" aria-controls="flow-panel-4">
+              <span class="flow-count">넷째</span>
+              <span class="flow-name">승인한 방식 배우기</span>
+              <span class="flow-toggle" aria-hidden="true"></span>
+            </button>
+            <div class="flow-panel" id="flow-panel-4" hidden>
+              <p>교사가 남기고 지운 표현에서 반복되는 선택을 찾아 규칙 후보로 제안합니다. 자동으로 학습하지 않고, 교사가 승인한 규칙만 다음 활동부터 적용합니다.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <aside class="privacy-ribbon" aria-label="개인정보 보호 핵심 안내">
+      <div class="frame ribbon-inner">
+        <span class="privacy-symbol" aria-hidden="true"></span>
+        <p><strong>이름과 학번은 컴퓨터 안에 남깁니다.</strong> AI는 학생 대신 임시 표시를 보고, 실명이 든 검수 파일은 열지 않습니다.</p>
+        <a href="#privacy">어떻게 나누는지 보기 <span aria-hidden="true">→</span></a>
+      </div>
+    </aside>
+
+    <section class="experience" id="experience" aria-labelledby="experience-title">
+      <div class="frame">
+        <div class="section-heading split-heading experience-heading">
+          <h2 id="experience-title">가상의 소설 비평으로<br>작동 장면을 살펴보세요.</h2>
+          <p>아래 내용은 소개를 위해 새로 만든 가상 사례입니다. 실제 학생이나 교과서 작품의 문장을 사용하지 않았습니다.</p>
+        </div>
+
+        <article class="scene scene-interview" aria-labelledby="scene-interview-title">
+          <div class="scene-copy">
+            <h3 id="scene-interview-title">기본값을 몰래 적용하지 않습니다.</h3>
+            <p>도구가 정답을 정해 놓고 묻는 척하지 않습니다. 교사의 평가 자료와 선택이 있어야 다음 단계로 넘어갑니다.</p>
+            <ul class="scene-points">
+              <li>교사 평가 자료가 없으면 작성을 시작하지 않음</li>
+              <li>같은 학생 자료로 문장 구조를 비교</li>
+              <li>수준별 표본을 보고 전체 작성 여부 결정</li>
+            </ul>
+          </div>
+          <div class="interview-demo" aria-label="작성 기준 인터뷰 체험">
+            <div class="demo-topline">
+              <span>소설 비평 쓰기 · 작성 기준</span>
+              <span class="demo-state" aria-live="polite">1 / 3</span>
+            </div>
+            <div class="interview-card" aria-live="polite">
+              <p class="interview-question">이번 활동의 세특은 어느 정도 분량으로 작성할까요?</p>
+              <p class="interview-help">지난 활동에서 사용한 기준은 700바이트였습니다.</p>
+              <div class="choice-list" role="group" aria-label="분량 선택">
+                <button type="button" class="choice is-selected" aria-pressed="true" data-choice="700바이트 · 상한 760">700바이트</button>
+                <button type="button" class="choice" aria-pressed="false" data-choice="600바이트 · 상한 660">600바이트</button>
+                <button type="button" class="choice" aria-pressed="false" data-choice="직접 정하기">직접 정하기</button>
+              </div>
+            </div>
+            <div class="interview-summary">
+              <span>지금까지 정한 기준</span>
+              <dl>
+                <div><dt>활동</dt><dd>소설 비평 쓰기</dd></div>
+                <div><dt>평가</dt><dd>채점표의 평가요소 사용</dd></div>
+                <div><dt>분량</dt><dd id="selected-length">700바이트 · 상한 760</dd></div>
+              </dl>
+            </div>
+          </div>
+        </article>
+
+        <article class="scene scene-evidence" aria-labelledby="scene-evidence-title">
+          <div class="scene-copy">
+            <h3 id="scene-evidence-title">무엇을 근거로 썼는지 숨기지 않습니다.</h3>
+            <p>번호를 눌러 학생 비평문의 어느 부분이 세특 문장으로 이어졌는지 확인해 보세요.</p>
+            <div class="evidence-controls" role="group" aria-label="근거 연결 선택">
+              <button type="button" class="evidence-button is-active" data-pair="1" aria-pressed="true">근거 1</button>
+              <button type="button" class="evidence-button" data-pair="2" aria-pressed="false">근거 2</button>
+              <button type="button" class="evidence-button" data-pair="all" aria-pressed="false">모두 보기</button>
+            </div>
+          </div>
+          <div class="evidence-demo">
+            <div class="review-head">
+              <div>
+                <strong>가상 학생 7번</strong>
+                <span>소설 비평 쓰기</span>
+              </div>
+              <span class="review-status">근거 2개 확인</span>
+            </div>
+            <div class="review-columns">
+              <section class="reading-panel" aria-labelledby="source-panel-title">
+                <div class="panel-caption" id="source-panel-title">학생 비평문</div>
+                <p>주인공이 매일 닫힌 도서관의 유리창을 닦는 행동은 <mark data-pair-mark="1"><span>1</span>자신이 바꿀 수 없는 현실에서도 작은 질서를 만들려는 태도</mark>를 보여 준다. 결말에서 창문을 닦지 않고 운동장으로 나가는 장면은 <mark data-pair-mark="2"><span>2</span>타인과 함께 문제를 해결하려는 선택</mark>으로 해석했다.</p>
+              </section>
+              <section class="draft-panel" aria-labelledby="draft-panel-title">
+                <div class="panel-caption" id="draft-panel-title">세특 초안</div>
+                <p>소설 비평 쓰기에서 반복되는 행동과 결말의 변화를 연결하여 인물의 태도 전환을 해석함. 유리창을 닦던 행동을 <mark data-pair-mark="1"><span>1</span>현실 속 작은 질서를 만들려는 시도</mark>로 보고, 마지막에 운동장으로 나가는 장면을 <mark data-pair-mark="2"><span>2</span>공동 해결을 향한 선택</mark>으로 설명하는 등 장면 간 의미를 논리적으로 연결함.</p>
+              </section>
+            </div>
+          </div>
+        </article>
+
+        <article class="scene scene-growth" aria-labelledby="scene-growth-title">
+          <div class="scene-copy">
+            <h3 id="scene-growth-title">문장을 외우지 않고, 교사의 선택을 배웁니다.</h3>
+            <p>AI 모델을 다시 학습시키는 것이 아닙니다. 반복되는 수정에서 일반적인 선택 규칙을 찾고, 교사가 승인한 규칙만 다음 활동의 초안에 적용합니다.</p>
+          </div>
+          <div class="growth-demo">
+            <div class="edit-comparison">
+              <div class="edit-row removed">
+                <span>교사가 지운 표현</span>
+                <p>작품을 깊이 있게 이해하고 탁월한 비평 능력을 보임.</p>
+              </div>
+              <div class="edit-row added">
+                <span>교사가 남긴 표현</span>
+                <p>반복 장면과 결말의 변화를 연결해 인물의 선택이 달라지는 과정을 해석함.</p>
+              </div>
+            </div>
+            <div class="rule-candidate">
+              <div>
+                <span>작성 규칙 후보</span>
+                <strong>추상적인 평가보다 학생이 실제로 연결하고 해석한 과정을 먼저 쓴다.</strong>
+              </div>
+              <button type="button" id="approve-rule" aria-pressed="false">이 규칙 반영하기</button>
+            </div>
+            <div class="next-draft" aria-live="polite">
+              <span>다음 시 비평 활동의 초안</span>
+              <p id="next-draft-text" data-before="작품을 깊이 있게 감상하고 뛰어난 분석 능력을 보임." data-after="반복되는 시어와 화자의 시선 변화를 연결해 정서가 달라지는 과정을 해석함.">작품을 깊이 있게 감상하고 뛰어난 분석 능력을 보임.</p>
+              <small id="next-draft-note">규칙을 승인하면 문장이 어떻게 달라지는지 볼 수 있습니다.</small>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="teacher-needs" aria-labelledby="needs-title">
+      <div class="frame">
+        <div class="section-heading split-heading">
+          <h2 id="needs-title">교사의 걱정을<br>작동 원칙으로 바꿨습니다.</h2>
+          <p>빠르게 많이 만드는 것보다, 잘못된 줄 모르고 학교 기록에 넣는 일을 막는 데 초점을 둡니다.</p>
+        </div>
+        <div class="needs-list">
+          <div class="need-row"><strong>학생마다 근거를 다시 찾기 어렵다</strong><p>학생 원문과 세특 문장을 같은 번호로 연결합니다.</p></div>
+          <div class="need-row"><strong>AI가 평가까지 대신할까 걱정된다</strong><p>교사의 평가 자료가 없으면 작성을 시작하지 않습니다.</p></div>
+          <div class="need-row"><strong>초안이 내 문체와 맞지 않는다</strong><p>교사가 승인한 수정 습관만 다음 활동에 반영합니다.</p></div>
+          <div class="need-row"><strong>모든 학생을 같은 강도로 보기 어렵다</strong><p>먼저 확인할 학생을 표시하고, 학생을 열었을 때 이유를 알려줍니다.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="subjects" aria-labelledby="subjects-title">
+      <div class="frame">
+        <div class="subjects-intro">
+          <h2 id="subjects-title">한 과목의 문장법이 아니라,<br>한 활동의 근거를 읽습니다.</h2>
+          <p>대표 시연은 국어지만, 학생의 글과 교사의 평가가 있는 한 번의 수행 활동이라면 과목에 맞는 근거를 살펴봅니다.</p>
+        </div>
+        <div class="subject-tabs" role="tablist" aria-label="과목별 살펴보는 근거">
+          <button id="subject-tab-korean" type="button" role="tab" aria-selected="true" aria-controls="subject-panel" data-subject="국어">국어</button>
+          <button id="subject-tab-math" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="수학">수학</button>
+          <button id="subject-tab-science" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="과학">과학</button>
+          <button id="subject-tab-social" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="사회">사회</button>
+          <button id="subject-tab-info" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="정보">정보</button>
+          <button id="subject-tab-arts" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="예체능">예체능</button>
+        </div>
+        <div class="subject-panel" id="subject-panel" role="tabpanel" aria-labelledby="subject-tab-korean" tabindex="0">
+          <strong id="subject-name">국어에서 살펴보는 것</strong>
+          <p id="subject-description">관점 선택, 근거 활용, 해석의 연결, 글의 구성과 수정 과정을 살펴봅니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="boundaries" aria-labelledby="boundaries-title">
+      <div class="frame boundary-grid">
+        <div class="boundary-title">
+          <h2 id="boundaries-title">이 도구가<br>하지 않는 일.</h2>
+          <p>하지 않는 일을 분명히 하는 것이 세특 초안의 신뢰를 지키는 첫 조건입니다.</p>
+        </div>
+        <ul class="boundary-list">
+          <li><span>평가 위임</span><strong>AI가 학생을 새로 평가하지 않습니다.</strong></li>
+          <li><span>내용 창작</span><strong>학생 자료에 없는 활동과 성장을 만들어내지 않습니다.</strong></li>
+          <li><span>학기 합성</span><strong>여러 수행평가를 합쳐 한 학기 세특을 완성하지 않습니다.</strong></li>
+          <li><span>자동 확정</span><strong>교사의 검수 없이 학교 기록에 넣을 문장으로 취급하지 않습니다.</strong></li>
+          <li><span>무리한 해석</span><strong>확인할 글이나 관찰 기록이 없는 실기 활동을 억지로 해석하지 않습니다.</strong></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="privacy-detail" id="privacy" aria-labelledby="privacy-title">
+      <div class="frame">
+        <div class="section-heading split-heading">
+          <h2 id="privacy-title">실명이 머무는 곳과<br>AI가 보는 것을 나눕니다.</h2>
+          <p>가명 처리는 위험을 줄이는 장치이지 완전한 익명화를 보장하는 말이 아닙니다. 학생 글에 담긴 민감한 사연은 이름이 없어도 개인을 짐작하게 할 수 있습니다.</p>
+        </div>
+        <div class="privacy-columns">
+          <section>
+            <h3><span class="local-dot" aria-hidden="true"></span>이 컴퓨터에만 두는 것</h3>
+            <ul>
+              <li>학생 이름과 학번이 있는 명단</li>
+              <li>채점표와 점수 원본</li>
+              <li>실명이 들어 있는 검수 화면</li>
+              <li>교사가 보관하는 실명 검수본</li>
+            </ul>
+          </section>
+          <section>
+            <h3><span class="ai-dot" aria-hidden="true"></span>AI가 보는 것</h3>
+            <ul>
+              <li>학생 대신 임시 표시가 붙은 글</li>
+              <li>이름을 가린 점수와 관찰 기록</li>
+              <li>문장의 근거와 확인 상태</li>
+              <li>개인정보 검사를 통과한 고침 기록</li>
+            </ul>
+          </section>
+        </div>
+        <p class="privacy-caution"><strong>손글씨 자료는 한 단계 더 확인합니다.</strong> 이름 영역을 가린 사본을 교사가 직접 확인한 뒤에만 읽으며, 판독하기 어려운 부분은 지어내지 않고 확인 필요로 남깁니다.</p>
+      </div>
+    </section>
+
+    <section class="start" id="start" aria-labelledby="start-title">
+      <div class="frame start-grid">
+        <div class="start-copy">
+          <h2 id="start-title">지금 쓰는 도구에서<br>같은 최신 버전을 사용합니다.</h2>
+          <p>Claude Code, Codex, Antigravity 모두 같은 GitHub 저장소를 기준으로 설치합니다. 환경별 사본을 따로 발전시키지 않습니다.</p>
+          <p class="support-note">각 환경에서 설치와 기본 실행을 확인한 뒤 공개 지원으로 표시합니다.</p>
+        </div>
+        <div class="install-panel">
+          <div class="agent-tabs" role="tablist" aria-label="사용 환경 선택">
+            <button id="agent-tab-claude" type="button" role="tab" aria-selected="true" aria-controls="install-panel" data-agent="Claude Code">Claude Code</button>
+            <button id="agent-tab-codex" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="Codex">Codex</button>
+            <button id="agent-tab-antigravity" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="Antigravity">Antigravity</button>
+          </div>
+          <div class="install-body" id="install-panel" role="tabpanel" aria-labelledby="agent-tab-claude" tabindex="0">
+            <div class="install-meta">
+              <strong id="agent-name">Claude Code에서 시작하기</strong>
+              <span>설치 확인 진행 중</span>
+            </div>
+            <p>아래 문장을 복사해 새 대화에 붙여 넣으세요.</p>
+            <div class="copy-box">
+              <code id="install-prompt">https://github.com/ghga20-ui/seteuk-harness의 세특결 스킬을 지금 쓰는 도구의 스킬 폴더에 설치해 줘. 설치가 끝나면 사용법도 알려줘.</code>
+              <button type="button" id="copy-install">설치 문장 복사</button>
+            </div>
+            <p class="copy-status" id="copy-status" aria-live="polite">복사한 뒤, 수행평가 자료가 든 폴더에서 “세특 초안을 만들어줘”라고 요청하면 됩니다.</p>
+            <a class="github-link" href="https://github.com/ghga20-ui/seteuk-harness" target="_blank" rel="noreferrer">GitHub에서 자세히 보기 <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="frame footer-row">
+      <span>세특결 · 근거로 쓰고, 교사의 방식으로 다듬는 세특 작성 도구</span>
+      <span>최종 판단은 언제나 교사의 몫입니다.</span>
+    </div>
+  </footer>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

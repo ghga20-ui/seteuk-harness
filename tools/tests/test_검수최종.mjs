@@ -205,6 +205,67 @@ ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하
   ok(un.승인대기 === 1, "의미 REVIEW를 저장 전 승인대기로 센다", JSON.stringify(un));
 }
 
+// ── 구형 포괄 REVIEW는 이력에만 남고 확인 목록·미해결에는 나오지 않는다 ──
+{
+  const b = BUNDLE();
+  b.students[0].짝[0].id = "P01";
+  b.students[0].짝[0].상태 = "승인대기";
+  b.students[0].의미검수 = [{ pair_id: "P01", verdict: "REVIEW",
+    code: "TEACHER_REVIEW", reason: "근거의 충분성 또는 예외 상태를 교사가 확인할 필요가 있음" }];
+  T.REVIEW.load(b);
+  ok(T.REVIEW.unresolvedCounts().승인대기 === 0,
+     "구형 포괄 REVIEW를 교사의 미해결 항목으로 세지 않는다");
+  ok(T.els.get("pairs-panel").hidden === true,
+     "구형 포괄 REVIEW를 확인 목록에서 숨긴다");
+}
+
+// ── 같은 원인은 접힌 묶음 하나로 표시한다 ────────────────────
+{
+  const b = BUNDLE();
+  b.students[0].짝 = [
+    { id: "P01", n: 1, 세특: "성실히 참여함", 원문: "제문을 읽는 대목", 상태: "자동확인" },
+    { id: "P02", n: 2, 세특: "가상 활동", 원문: "개령동 무덤", 상태: "자동확인" },
+  ];
+  b.students[0].의미검수 = [
+    { pair_id: "P01", verdict: "REVIEW", code: "SOURCE_MISMATCH", reason: "뜻 확인" },
+    { pair_id: "P02", verdict: "REVIEW", code: "SOURCE_MISMATCH", reason: "뜻 확인" },
+  ];
+  T.REVIEW.load(b);
+  const html = T.els.get("pairs-list").innerHTML;
+  ok((html.match(/<details class="check-group">/g) || []).length === 1 && html.includes("2건"),
+     "같은 확인 이유 두 건을 접힌 묶음 하나로 표시한다", html);
+}
+
+// ── 학생별 재작성 요청은 토큰 기반 AI용 diff에만 실린다 ──────
+{
+  const b = BUNDLE();
+  T.REVIEW.load(b);
+  ok(T.REVIEW.setRewriteMode("전체") === true, "전체 다시 작성 요청을 선택할 수 있다");
+  T.REVIEW.getData().students[0].재작성요청.지시 = "줄거리보다 인물 선택의 비판적 해석을 중심으로 작성";
+  const out = T.REVIEW.buildOutputs();
+  ok(out.diff.재작성요청.length === 1
+     && out.diff.재작성요청[0].토큰 === "S-0001"
+     && out.diff.재작성요청[0].방식 === "전체",
+     "AI용 diff에 토큰·방식·지시를 기록한다", JSON.stringify(out.diff.재작성요청));
+  ok(!JSON.stringify(out.diff.재작성요청).includes("가상갑")
+     && !JSON.stringify(out.diff.재작성요청).includes("30101"),
+     "재작성 요청에 이름과 학번을 넣지 않는다");
+  ok(out.검수본.classes[0].students[0].재작성요청.방식 === "전체",
+     "실명 보관본에도 교사의 요청 상태를 보존한다");
+  T.REVIEW.clearRewriteRequest();
+  ok(T.REVIEW.buildOutputs().diff.재작성요청.length === 0, "재작성 요청을 취소할 수 있다");
+}
+{
+  const b = BUNDLE();
+  T.REVIEW.load(b);
+  T.REVIEW.setRewriteMode("일부");
+  ok(T.REVIEW.incompleteRewriteStudents().length === 1,
+     "다시 작성 방향이 비어 있으면 미완성 요청으로 잡는다");
+  T.REVIEW.openStudent(2);
+  ok(T.REVIEW.setRewriteMode("전체") === false,
+     "토큰이 없는 학생에게는 안전한 개별 재작성 요청을 만들지 않는다");
+}
+
 // ── diff 무실명 / 검수본 실명 ──────────────────────────────────
 T.REVIEW.load(BUNDLE());
 {

@@ -30,6 +30,12 @@ TOKEN_FORMAT = re.compile(r"S-[0-9A-Fa-f]{4}\Z")
 PAIR_ID_FORMAT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}\Z")
 REVIEW_CODE_FORMAT = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")
 SEMANTIC_REASON_MAX = 240
+SEMANTIC_REVIEW_CODES = {
+    "NO_EVIDENCE", "SOURCE_MISMATCH", "ATTRIBUTION_ERROR",
+    "EVALUATION_OVERREACH", "GROWTH_UNSUPPORTED", "ATTITUDE_UNSUPPORTED",
+    "LOW_CONFIDENCE", "SPEAKER_UNCLEAR", "PAIR_STALE", "LEAP",
+}
+VAGUE_SEMANTIC_REVIEW_CODES = {"TEACHER_REVIEW"}
 
 # 원문 표현 차용 검사(소화 원칙) — 작은따옴표 인용(작품명·학생의 핵심 개념어)은 면제
 BORROW_QUOTED = re.compile(r"'[^'\n]{1,40}'")
@@ -193,6 +199,10 @@ def validate_semantic_review(student: dict, require_complete: bool = False) -> l
     id 없는 {n,세특,원문} 짝만 있고 의미검수 키도 없는 구계약은 검사하지
     않는다. 신규 계약에서는 각 구조화 id에 정확히 하나의 결과가 있어야 한다.
     """
+    # 신규 산출물은 위험 대상만 비용이 큰 의미 검수를 필수로 한다.
+    # 표시가 없는 구형 산출물은 전체 검수를 요구해 하위 호환한다.
+    if student.get("의미검수대상") is False:
+        require_complete = False
     pairs = student.get("짝", [])
     structured = _structured_review_targets(student)
     review_present = "의미검수" in student
@@ -250,6 +260,12 @@ def validate_semantic_review(student: dict, require_complete: bool = False) -> l
         elif verdict == "REVIEW" and code is None:
             issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
                            "REVIEW의 code는 안전한 대문자 코드여야 합니다"))
+        elif verdict == "REVIEW" and code in VAGUE_SEMANTIC_REVIEW_CODES:
+            issues.append(("FAIL", "SEMANTIC_REVIEW_VAGUE",
+                           "포괄적인 교사 확인이 아니라 근거·출처·귀속·평가 강도 중 구체적 사유가 필요합니다"))
+        elif verdict == "REVIEW" and code not in SEMANTIC_REVIEW_CODES:
+            issues.append(("FAIL", "SEMANTIC_REVIEW_CODE_UNKNOWN",
+                           "의미 검수 REVIEW는 승인된 구체적 사유 코드를 사용해야 합니다"))
         if reason is not None and (
                 not isinstance(reason, str) or len(reason) > SEMANTIC_REASON_MAX):
             issues.append(("FAIL", "SEMANTIC_REVIEW_INVALID",
@@ -309,6 +325,10 @@ def _evaluation_schema(profile: dict) -> tuple[dict[str, set[str]], set[str], li
 def validate_evaluation_contract(student: dict, profile: dict) -> list[tuple[str, str, str]]:
     """평가구조가 있을 때 신규 짝의 평가요소 이름/수준과 판정출처를 검증한다."""
     if "평가구조" not in profile:
+        return []
+    structure = profile.get("평가구조", {})
+    status = structure.get("상태", "")
+    if "총점" in status or "등급만" in status:
         return []
     elements, sources, errors = _evaluation_schema(profile)
     issues = [("FAIL", "EVALUATION_STRUCTURE", error) for error in errors]
@@ -640,14 +660,14 @@ def save_xlsx(drafts: dict, report: dict, out_path) -> None:
     notice.column_dimensions["A"].width = 90
     for cls in drafts.get("classes", []):
         ws = wb.create_sheet(cls.get("name", "시트"))
-        ws.append(["학번", "이름", "핵심소재", "톤등급", "세특", "바이트수", "비고"])
+        ws.append(["학번", "이름", "핵심소재", "평가수준", "세특", "바이트수", "비고"])
         for cell in ws[1]:
             cell.font = Font(bold=True)
             cell.fill = PatternFill("solid", fgColor="D9E1F2")
             cell.alignment = Alignment(horizontal="center", vertical="center")
         for row_idx, s in enumerate(cls.get("students", []), start=2):
             ws.append([s.get("학번", ""), s.get("이름", ""), s.get("핵심소재", ""),
-                       s.get("톤등급", ""), s.get("세특", ""),
+                       s.get("평가수준", s.get("톤등급", "")), s.get("세특", ""),
                        f"=(LENB(E{row_idx})-LEN(E{row_idx}))*2+LEN(E{row_idx})",
                        s.get("비고", "")])
         for col, width in zip("ABCDEFG", [8, 8, 24, 7, 90, 8, 30]):
@@ -686,8 +706,8 @@ def main(argv=None) -> int:
                              "주면 원문 표현 차용(BORROWED) 검사를 수행한다")
     parser.add_argument(
         "--require-semantic-review", action="store_true",
-        help="토큰 단계의 짝 단위 의미검수 완료 후 사용한다. 구조화 짝·짝없음 ID마다 "
-             "정확히 하나의 PASS/REVIEW 결과가 없으면 FAIL한다",
+        help="토큰 단계의 짝 단위 의미검수 후 사용한다. 신규 산출물은 의미검수대상으로 표시된 "
+             "학생의 구조화 짝·짝없음 ID마다 정확히 하나의 PASS/REVIEW 결과를 요구한다",
     )
     parser.add_argument("--save", help="검증 통과 시 저장할 xlsx 경로")
     args = parser.parse_args(argv)

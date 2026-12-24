@@ -57,6 +57,18 @@ def test_first_deterministic_pass_allows_structured_pairs_before_semantic_stage(
     assert "SEMANTIC_REVIEW_MISSING" not in issue_codes(report)
 
 
+def test_expensive_semantic_gate_can_skip_explicit_low_risk_student():
+    value = student(의미검수대상=False)
+    value.pop("의미검수")
+    assert "SEMANTIC_REVIEW_MISSING" not in issue_codes(report_for(value))
+
+
+def test_expensive_semantic_gate_still_requires_explicit_risk_student():
+    value = student(의미검수대상=True)
+    value.pop("의미검수")
+    assert "SEMANTIC_REVIEW_MISSING" in issue_codes(report_for(value))
+
+
 def test_new_contract_requires_exactly_one_result_per_pair():
     missing = student(의미검수=[])
     duplicate = student(의미검수=[
@@ -76,6 +88,22 @@ def test_bad_verdict_and_long_reason_fail_loud():
         "pair_id": "P1", "verdict": "OK", "code": "LEAP", "reason": "가" * 241
     }])
     assert issue_codes(report_for(bad)).count("SEMANTIC_REVIEW_INVALID") >= 2
+
+
+def test_vague_teacher_review_code_is_rejected():
+    vague = student(의미검수=[{
+        "pair_id": "P1", "verdict": "REVIEW", "code": "TEACHER_REVIEW",
+        "reason": "근거의 충분성 또는 예외 상태를 교사가 확인할 필요가 있음",
+    }])
+    assert "SEMANTIC_REVIEW_VAGUE" in issue_codes(report_for(vague))
+
+
+def test_unknown_semantic_review_code_is_rejected():
+    unknown = student(의미검수=[{
+        "pair_id": "P1", "verdict": "REVIEW", "code": "CHECK_THIS",
+        "reason": "구체적 원인 없음",
+    }])
+    assert "SEMANTIC_REVIEW_CODE_UNKNOWN" in issue_codes(report_for(unknown))
 
 
 def test_structured_unpaired_requires_and_accepts_review_result():
