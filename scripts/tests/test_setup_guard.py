@@ -49,8 +49,8 @@ def test_launcher_blocks_canary_and_fails_closed(shell, tmp_path, monkeypatch, c
 
     # 파이썬을 찾지 못하면 통과가 아니라 차단
     if os.name == "nt":
-        root = os.environ["SystemRoot"]
-        env = {**os.environ, "PATH": f"{root}\\System32;{root}"}
+        # py.exe가 C:\Windows에 설치된 PC도 있어 System32만 남긴다
+        env = {**os.environ, "PATH": os.path.join(os.environ["SystemRoot"], "System32")}
     else:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
