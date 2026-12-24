@@ -13,7 +13,7 @@
 
 ### 필요한 것
 
-- [Claude Code](https://claude.com/claude-code)
+- [Claude Code](https://claude.com/claude-code) 2.1.295 이상
 - Python 3.10 이상
 - 채점이 끝난 수행평가 자료
 
@@ -26,7 +26,6 @@ Claude Code에 다음 문장을 붙여 넣습니다.
 ~~~text
 https://github.com/ghga20-ui/seteuk-harness 스킬을
 ~/.claude/skills/seteuk-harness에 설치해줘.
-README의 '개인정보 차단 훅 등록'도 함께 해줘.
 ~~~
 
 직접 설치하려면 다음 명령을 씁니다.
@@ -38,32 +37,25 @@ python -m pip install openpyxl Pillow pymupdf
 
 `Pillow`와 `pymupdf`는 사진이나 PDF 답안을 쓸 때만 필요합니다.
 
-### 2. 개인정보 차단 훅 등록
+### 2. 개인정보 차단 훅
 
-이 훅은 AI가 세특 활동 폴더 안의 명단, 채점표 원본, 실명 검수 파일을 열려고 할 때 막습니다. 다른 폴더의 파일은 막지 않습니다. **스킬 폴더를 설치하는 것만으로는 켜지지 않으므로** 실제 학생 자료를 쓰기 전에 등록합니다.
+이 훅은 AI가 세특 활동 폴더 안의 명단, 채점표 원본, 실명 검수 파일을 열려고 할 때 막습니다. 다른 폴더의 파일은 막지 않습니다.
 
-`~/.claude/settings.json`의 `hooks.PreToolUse` 목록에 다음 항목을 추가합니다. 기존 설정은 지우지 말고, `<사용자>`는 실제 경로로 바꿉니다.
+스킬은 시작할 때마다 가짜 명단 파일을 열어 보며 훅이 실제로 막는지 점검합니다. 꺼져 있으면 멈추고 켜는 방법을 안내합니다.
 
-~~~json
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "^(Read|Grep|Glob|Bash|PowerShell|Write|Edit|MultiEdit|WebFetch|mcp__.*)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "py -I \"C:/Users/<사용자>/.claude/skills/seteuk-harness/scripts/pii_guard_hook.py\"",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  }
-}
+| 도구 | 켜는 방법 |
+|---|---|
+| Claude Code | 스킬을 부르면 자동으로 켜져 그 대화 동안 유지됨 |
+| Antigravity | 첫 점검 때 묻는 등록에 동의한 뒤 새 대화를 시작 |
+| Codex | 첫 점검 때 묻는 등록에 동의하고, 입력창에 `/hooks`를 입력해 `pii_guard_hook.py`를 승인한 뒤 새 대화를 시작 |
+
+Codex는 보안을 위해 사용자가 직접 승인한 훅만 실행합니다. 승인은 처음 한 번 하면 되고, 훅 설정이 바뀌면 다시 해야 합니다.
+
+Claude Code에서 스킬을 부르기 전에도 훅을 켜 두려면 다음 명령을 한 번 실행합니다.
+
+~~~text
+python ~/.claude/skills/seteuk-harness/scripts/setup_guard.py register --host claude
 ~~~
-
-Windows가 아니면 `py -I`를 `python3 -I`로 바꿉니다. 등록한 뒤 Claude Code를 다시 시작하고 `/hooks`에서 항목이 보이는지 확인합니다.
 
 ### 3. 첫 실행
 
@@ -161,7 +153,7 @@ Windows가 아니면 `py -I`를 `python3 -I`로 바꿉니다. 등록한 뒤 Clau
 
 ## 다른 AI 도구
 
-Codex와 Antigravity에서도 쓸 수 있도록 [AGENTS.md](AGENTS.md)를 두었지만 실험적인 지원입니다. 개인정보 차단 훅은 도구마다 따로 등록해야 합니다.
+Codex와 Antigravity에서도 쓸 수 있도록 [AGENTS.md](AGENTS.md)를 두었지만 실험적인 지원입니다. 스킬 폴더를 각 도구가 읽는 위치에 설치하고, 처음 시작할 때 [개인정보 차단 훅](#2-개인정보-차단-훅)을 켜세요.
 
 ## 문제가 생겼을 때
 

@@ -21,7 +21,9 @@ SKILL.md는 절차 정본이고 AGENTS.md는 포인터다. 충돌하면 SKILL.md
 - 로컬 CLI의 익명 요약과 토큰 산출물만 읽는다.
 - 관찰 메모와 점수는 파일로 받아 로컬 CLI로 토큰화한 뒤 사용한다.
 - 지정 파일이 없거나 실패하면 폴더를 탐색해 대안을 찾지 않는다.
-- 이 규율은 `scripts/pii_guard_hook.py` 훅으로도 강제한다. Codex(`~/.codex/hooks.json`)는 사용자가 `/hooks`에서 승인한 훅만 실행하고, 훅 설정이 바뀌면 다시 승인해야 한다. Antigravity는 `~/.gemini/config/hooks.json`을 쓴다. 훅이 없거나 꺼져 있어도 위 규율은 그대로 지킨다.
+- 이 규율은 `scripts/pii_guard_hook.py` 훅으로도 강제한다. Codex와 Antigravity는 `SKILL.md`에 적힌 훅을 읽지 않으므로 도구 설정에 등록해야 한다. **대화를 시작하면 가장 먼저 SKILL.md의 `0. 개인정보 훅 점검`을 실행한다.** 훅이 꺼져 있으면 사용자 승인을 받아 `python scripts/setup_guard.py register --host codex`(또는 `antigravity`)로 등록하고, 점검이 막힐 때까지 학생 자료를 다루지 않는다.
+- Codex는 사용자가 `/hooks`에서 승인한 훅만 실행하고, 훅 설정이 바뀌면 다시 승인해야 한다. 승인은 사용자만 한다.
+- 훅이 켜져 있어도 위 규율은 그대로 지킨다.
 - 워커는 SKILL.md의 개인정보 계약을 상속하지 않으므로 브리프에 계약을 그대로 재주입한다.
 
 ## 실행 핵심

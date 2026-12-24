@@ -1,0 +1,2 @@
+# sh와 cmd가 함께 읽는 실행 파일. CRLF로 바뀌면 macOS·Linux에서 실행되지 않는다.
+scripts/pii_guard.cmd text eol=lf
