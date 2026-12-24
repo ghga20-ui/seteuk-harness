@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""세특 하네스 개인정보 보호 PreToolUse 가드 훅 (Claude Code / Antigravity 공용).
+"""세특 하네스 개인정보 보호 PreToolUse 가드 훅 (Claude Code / Codex / Antigravity 공용).
 
-Claude Code와 Antigravity 양쪽의 PreToolUse stdin JSON 형식을 자동 판별해
+Claude Code·Codex와 Antigravity의 PreToolUse stdin JSON 형식을 자동 판별해
 학생 실명·학번·매핑·검수본·미검증 검수diff 열람 및 위키 오염을 시스템 레벨에서
 사전 차단(deny)한다.
 """
 from __future__ import annotations
 
+import fnmatch
+import glob
 import hashlib
 import json
+import os
 import re
 import sys
 import unicodedata
 from pathlib import Path
+from urllib.parse import unquote
 
 # ── 항상 차단할 세특 내부 민감 파일명 패턴 (어느 폴더에서든 에이전트 열람 금지) ──
 ALWAYS_BLOCKED_NAME_PATTERNS = (
@@ -45,22 +49,24 @@ ACTIVITY_RAW_PII_PATTERNS = (
     re.compile(r"(?:^|[_\-\s])[1-3](?:0[1-9]|1[0-9])[0-3][0-9]_[가-힣]{2,4}"),
 )
 
-# ── 셸 명령에서 금지할 내부 민감 파일 키워드 ──
-SHELL_ALWAYS_SENSITIVE = (
-    "명렬.json",
-    "매핑.json",
-    "활동준비(로컬전용)",
-    "실명초안",
-    "검수번들",
-    "검수본",
-    "검수.html",
-    "확인.html",
-    "세특초안.xlsx",
-    "생성입력_",
-    "제출자학번",
-    "인적크롭",
-    "스캔원본",
-    "페이지매핑",
+# 준비 이력이 없는 활동 폴더에서는 이름만으로 안전하다고 볼 수 있는 자료만 연다.
+RAW_DATA_SUFFIXES = {
+    ".xlsx", ".xls", ".xlsm", ".csv", ".tsv", ".hwp", ".hwpx", ".docx", ".pdf",
+    ".png", ".jpg", ".jpeg", ".txt",
+}
+REFERENCE_NAME_RE = re.compile(r"안내|루브릭|평가기준|채점기준|평가계획|문항|활동지|양식")
+PRIVATE_ROLES = {"population", "answer", "evaluation", "observation"}
+
+ACTIVITY_MARKER = ".세특활동진행중.json"
+LOCAL_MANIFEST = "활동준비(로컬전용).json"
+ACTIVE_MARKERS = ("명렬.json", "매핑.json", LOCAL_MANIFEST, "세특작성상태.json", ACTIVITY_MARKER)
+
+# ── 셸 명령 문자열에서 금지할 내부 민감 파일 이름 ──
+SHELL_ALWAYS_SENSITIVE = re.compile(
+    r"(?:명렬|매핑|페이지매핑|실명초안|검수번들|검수본|생성입력_)[^\s\"'/\\|;]*\.json"
+    r"|활동준비\(로컬전용\)|검수본\(실명|실명초안|검수번들|생성입력_|제출자학번|인적크롭|스캔원본"
+    r"|(?:검수(?!템플릿)|확인)[^\s\"'/\\|;]*\.html|세특초안[^\s\"'/\\|;]*\.xlsx",
+    re.IGNORECASE,
 )
 
 SHELL_RAW_PII_KEYWORDS = (
@@ -84,9 +90,46 @@ WHITELISTED_SCRIPTS = (
 
 INLINE_READER_RE = re.compile(
     r"(?:Get-Content|Select-String|Import-Csv|Import-Excel|\bcat\b|\btype\b|\bhead\b|\btail\b|\bmore\b|"
-    r"\bpython(?:3)?\s+-c\b|\bpy\s+-c\b|\bopenpyxl\b|\bpandas\b|read_text\(|json\.load\()",
+    r"\b(?:python3?|py)\b[^|;]*\s-c\b|\bopenpyxl\b|\bpandas\b|read_text\(|json\.load\()",
     re.IGNORECASE,
 )
+
+# 공식 CLI를 '실행'하는 조각만 면제한다. 이름이 어딘가 들어 있다는 이유로는 면제하지 않는다.
+OFFICIAL_CLI_RE = re.compile(
+    r"^\s*(?:[A-Z_]+=\S+\s+)*[\"']?(?:[^\s\"']*[/\\])?(?:python3?|py)(?:\.exe)?[\"']?"
+    r"(?:\s+(?:-3(?:\.\d+)?|-I|-u|-B|-X\s*\S+))*\s+"
+    r"(?:\"[^\"]*?|'[^']*?|[^\s\"']*?)(?<![^\s\"'/\\])(?:"
+    + "|".join(re.escape(name) for name in WHITELISTED_SCRIPTS)
+    + r")[\"']?(?=\s|$)",
+    re.IGNORECASE,
+)
+TEST_RUN_RE = re.compile(
+    r"^\s*(?:(?:python3?|py)\s+(?:-\S+\s+)*?-m\s+pytest|pytest|node\s+--test)\b", re.IGNORECASE)
+# 옮기고 지우고 교사 화면에 띄우는 명령은 내용을 AI에게 보여 주지 않는다.
+NON_READING_COMMANDS = {
+    "cp", "mv", "rm", "mkdir", "cd", "start", "explorer", "copy-item", "move-item",
+    "remove-item", "test-path", "new-item", "set-location", "start-process",
+    "invoke-item", "ii",
+}
+LISTING_COMMANDS = {"ls", "dir", "gci", "get-childitem", "find", "tree"}
+SEARCH_COMMANDS = {"grep", "rg", "findstr", "select-string", "sls", "ag"}
+# 로컬 검수·준비 서버 주소. 서버 토큰은 항상 이 접두어로 시작한다.
+LOCAL_SERVER_TOKEN_RE = re.compile(r"seteuk-[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])")
+LOCAL_SERVER_REASON = (
+    "개인정보 보호 차단: 로컬 준비실·검수 화면에는 실명이 있어 AI가 접속할 수 없습니다. "
+    "교사가 브라우저에서 직접 열어야 합니다."
+)
+WALK_LIMIT = 3000
+CODE_ARG_KEYS = ("code", "script", "function", "expression")
+
+# 도구마다 다른 이름을 한 동작으로 모은다(뒤쪽은 Antigravity IDE 계열의 이름).
+READ_TOOLS = {"read_file", "read", "view_file", "view_image"}
+WRITE_TOOLS = {"write_file", "write", "edit_file", "edit", "multiedit", "apply_patch",
+               "write_to_file", "replace_file_content", "multi_replace_file_content"}
+SHELL_TOOLS = {"run_command", "bash", "powershell", "pwsh", "shell", "shell_command", "exec_command"}
+PATH_KEYS = ("Path", "file_path", "path", "AbsolutePath", "TargetFile")
+CONTENT_KEYS = ("Content", "content", "Replacement", "new_string", "patch", "input",
+                "CodeContent", "ReplacementContent")
 
 # 위키 오염 패턴 (토큰 S-XXXX 또는 5자리 학번)
 WIKI_TOKEN_RE = re.compile(r"\bS-[A-F0-9]{4}\b")
@@ -104,30 +147,97 @@ def _is_skill_source_path(path_str: str) -> bool:
     return "/seteuk-harness/tools/" in norm or "/seteuk-harness/scripts/" in norm
 
 
-def _has_seteuk_context(path: Path) -> bool:
-    """해당 폴더나 상위 2단계 안에 활성 세특 작업파일(명렬·매핑·활동준비 등)이 있는지 확인한다.
+def _activity_root(path: Path) -> Path | None:
+    """이 경로가 속한 진행 중 세특 활동 폴더를 찾는다.
 
-    세특 하네스가 실행 중일 때만 원본 채점표·명렬표 열람을 차단하고,
-    파기(destroy) 뒤나 다른 수업·문서 작업에는 영향을 주지 않는다.
+    세특 하네스가 실행 중일 때만 원본 열람을 차단하고, 파기(destroy) 뒤나
+    다른 수업·문서 작업에는 영향을 주지 않는다.
     """
-    active_markers = (
-        "명렬.json",
-        "매핑.json",
-        "활동준비(로컬전용).json",
-        "세특작성상태.json",
-    )
     try:
-        cur = path.parent if path.suffix else path
-        for _ in range(3):
+        cur = path if path.is_dir() or not path.suffix else path.parent
+        for _ in range(4):
             work_dir = cur / "작업파일" if cur.name == "세특 결과" else cur / "세특 결과" / "작업파일"
-            if work_dir.is_dir() and any((work_dir / m).exists() for m in active_markers):
-                return True
+            if work_dir.is_dir() and any((work_dir / m).exists() for m in ACTIVE_MARKERS):
+                return cur.parent if cur.name == "세특 결과" else cur
             if cur.parent == cur:
                 break
             cur = cur.parent
     except OSError:
+        return None
+    return None
+
+
+def _has_seteuk_context(path: Path) -> bool:
+    return _activity_root(path) is not None
+
+
+def _in_output(path: Path, root: Path) -> bool:
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
         return False
-    return False
+    return bool(parts) and _nfc(parts[0]) == "세특 결과"
+
+
+def _raw_file_reason(path: Path) -> str | None:
+    """진행 중 활동의 원본 자료인지 준비실의 역할 배정과 파일명으로 판단한다."""
+    root = _activity_root(path)
+    if root is None:
+        return None
+    name = _nfc(path.name)
+    private = any(pat.search(name) for pat in ACTIVITY_RAW_PII_PATTERNS)
+    if not private and not _in_output(path, root) and path.suffix.lower() in RAW_DATA_SUFFIXES:
+        roles: set[str] = set()
+        prepared = False
+        try:
+            manifest_path = root / "세특 결과" / "작업파일" / LOCAL_MANIFEST
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+            rel = _nfc(path.relative_to(root).as_posix()).lower()
+            for item in manifest.get("자료배정", []):
+                paths = {_nfc(str(v)).replace("\\", "/").lower() for v in item.get("경로") or []}
+                if rel in paths:
+                    roles.update(item.get("roles") or [])
+            prepared = True
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+        # 준비가 끝났으면 교사가 정한 역할을 따르고, 그 전에는 안내문류만 연다.
+        private = bool(roles & PRIVATE_ROLES) if prepared else not REFERENCE_NAME_RE.search(name)
+    if not private:
+        return None
+    return (
+        f"개인정보 보호 차단: 세특 활동 폴더 내 원본 실명 파일('{name}')은 AI가 직접 열 수 없습니다. "
+        "prepare_activity.py / pseudonymize.py로 가명화·토큰화한 뒤 토큰본만 읽으세요. "
+        "세특 작업이 끝난 폴더라면 교사 승인 후 destroy로 정리하면 풀립니다."
+    )
+
+
+def _listing_reason(path: Path) -> str | None:
+    root = _activity_root(path)
+    if root is None or _in_output(path, root):
+        return None
+    return (
+        "개인정보 보호 차단: 활동 폴더의 파일명에는 학번·이름이 있을 수 있어 목록을 볼 수 없습니다. "
+        "'prepare_activity.py scan --activity <활동폴더>'를 사용하세요."
+    )
+
+
+def _search_dir_reason(base: Path, pattern: str = "") -> str | None:
+    """폴더 검색이 민감 파일까지 읽게 되면 막는다."""
+    if _is_skill_source_path(str(base) + "/"):
+        return None
+    seen = 0
+    for folder, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if d not in {".git", "node_modules", "__pycache__", ".venv"}]
+        for name in files:
+            seen += 1
+            if seen > WALK_LIMIT:
+                return None
+            if pattern and "{" not in pattern and not fnmatch.fnmatch(_nfc(name), pattern.split("/")[-1]):
+                continue
+            reason = check_file_read(str(Path(folder) / name))
+            if reason:
+                return reason + " (검색 범위에 이 파일이 들어 있습니다. 읽을 파일을 직접 지정하세요.)"
+    return None
 
 
 def _file_sha256(path: Path) -> str:
@@ -191,14 +301,7 @@ def check_file_read(path_str: str) -> str | None:
                 "AI가 직접 열 수 없습니다. 로컬 CLI(pseudonymize.py / prepare_activity.py)의 익명 요약만 사용하세요."
             )
 
-    if _has_seteuk_context(p):
-        for pat in ACTIVITY_RAW_PII_PATTERNS:
-            if pat.search(name):
-                return (
-                    f"개인정보 보호 차단: 세특 활동 폴더 내 원본 실명 파일('{name}')은 AI가 직접 열 수 없습니다. "
-                    "pseudonymize.py CLI로 가명화·토큰화한 뒤 토큰본만 읽으세요."
-                )
-    return None
+    return _raw_file_reason(p)
 
 
 def check_file_write(path_str: str, contents: list[str]) -> str | None:
@@ -228,44 +331,167 @@ def check_file_write(path_str: str, contents: list[str]) -> str | None:
     return None
 
 
+def _split_segments(cmd: str) -> list[tuple[str, bool]]:
+    """따옴표 밖의 ; & | 줄바꿈에서 명령을 나눈다. (조각, 앞이 파이프인가)를 돌려준다."""
+    cmd = re.sub(r"[\\`]\r?\n", " ", cmd)
+    out: list[tuple[str, bool]] = []
+    buf, quote, piped = "", "", False
+
+    def flush(next_piped: bool) -> None:
+        nonlocal buf, piped
+        if buf.strip():
+            out.append((buf.strip(), piped))
+            piped = next_piped
+        else:
+            piped = False  # && 와 || 의 두 번째 글자
+        buf = ""
+
+    for i, ch in enumerate(cmd):
+        if quote:
+            buf += ch
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+            buf += ch
+        elif ch in ";|\n":
+            flush(ch == "|")
+        elif ch == "&" and cmd[max(i - 1, 0)] not in "<>" and cmd[i + 1:i + 2] != ">":
+            flush(False)
+        else:
+            buf += ch
+    flush(False)
+    return out
+
+
+def _words(segment: str) -> list[str]:
+    return [a or b or c for a, b, c in re.findall(r"\"([^\"]*)\"|'([^']*)'|([^\s\"']+)", segment)]
+
+
+def _shell_path(word: str, cwd: Path) -> Path:
+    word = os.path.expanduser(word)
+    if re.match(r"^/[A-Za-z](?:/|$)", word):  # Git Bash의 /c/... 표기
+        word = word[1] + ":" + (word[2:] or "/")
+    path = Path(word)
+    return path if path.is_absolute() else cwd / path
+
+
 def check_shell_command(cmd: str, cwd_str: str) -> str | None:
     if not cmd:
         return None
-    cmd_nfc = _nfc(cmd)
+    cwd = Path(_nfc(cwd_str)) if cwd_str else Path.cwd()
+    for segment, piped in _split_segments(_nfc(cmd)):
+        reason, cwd = _check_segment(segment, piped, cwd)
+        if reason:
+            return reason
+    return None
 
-    # 테스트 실행(pytest / node --test)은 허용
-    if re.search(r"\b(pytest|node\s+--test)\b", cmd_nfc, re.IGNORECASE) and "seteuk-harness" in cmd_nfc:
-        return None
 
-    has_whitelist = any(script in cmd_nfc for script in WHITELISTED_SCRIPTS)
-    has_inline_reader = bool(INLINE_READER_RE.search(cmd_nfc))
+def _check_segment(segment: str, piped: bool, cwd: Path) -> tuple[str | None, Path]:
+    """명령 조각 하나를 검사한다. (차단 사유, 다음 조각의 작업 폴더)를 돌려준다."""
+    nested = "$(" in segment or "<(" in segment or re.search(r"`[^`]+`", segment)
+    if not nested and (TEST_RUN_RE.search(segment) or OFFICIAL_CLI_RE.search(segment)):
+        return None, cwd
 
-    # 화이트리스트 공식 CLI 단독 실행(인라인 판독기 없음)은 허용
-    if has_whitelist and not has_inline_reader:
-        return None
+    words = _words(segment)
+    command = Path(words[0].lower()).stem if words else ""
 
-    # 항상 민감한 세특 내부 파일 참조 차단
-    for kw in SHELL_ALWAYS_SENSITIVE:
-        if kw in cmd_nfc:
-            return (
-                f"개인정보 보호 차단: 셸 명령에서 민감 파일('{kw}')을 직접 읽거나 조작할 수 없습니다. "
-                "공식 로컬 CLI(pseudonymize.py / verify_seteuk.py / make_review_html.py 등)만 사용하세요."
-            )
+    if LOCAL_SERVER_TOKEN_RE.search(segment) and command not in {"start", "start-process", "explorer"}:
+        return LOCAL_SERVER_REASON, cwd
 
-    # 세특 활동 폴더 컨텍스트에서 채점표·명렬표·OCR 원본을 인라인 리더로 읽는 우회 차단
-    in_seteuk = ("세특 결과" in cmd_nfc) or (bool(cwd_str) and _has_seteuk_context(Path(_nfc(cwd_str))))
-    if in_seteuk and has_inline_reader:
+    match = SHELL_ALWAYS_SENSITIVE.search(segment)
+    if match:
+        return (
+            f"개인정보 보호 차단: 셸 명령에서 민감 파일('{match.group()}')을 직접 읽거나 조작할 수 없습니다. "
+            "공식 로컬 CLI(pseudonymize.py / verify_seteuk.py / make_review_html.py 등)만 사용하세요."
+        ), cwd
+
+    if command in {"cd", "set-location", "pushd"} and len(words) > 1:
+        return None, _shell_path(words[-1], cwd)
+
+    # 인라인 코드 안의 원본 파일명은 경로로 풀 수 없으므로 이름으로 막는다.
+    if INLINE_READER_RE.search(segment) and ("세특 결과" in segment or _has_seteuk_context(cwd)):
         for kw in SHELL_RAW_PII_KEYWORDS:
-            if kw in cmd_nfc:
+            if kw in segment:
                 return (
                     f"개인정보 보호 차단: 세특 활동 중 원본 실명 파일('{kw}')을 임의 셸/파이썬 명령으로 "
                     "열 수 없습니다. pseudonymize.py(roster/issue/answers/score/memo)를 사용하세요."
-                )
+                ), cwd
+
+    has_target = False
+    for word in words[1:]:
+        if len(word) > 400 or "\n" in word:
+            continue
+        try:
+            path = _shell_path(word.lstrip("<>"), cwd)
+            if any(ch in word for ch in "*?["):
+                targets = [Path(v) for v in glob.glob(str(path), recursive=True)[:WALK_LIMIT]]
+            else:
+                targets = [path] if path.exists() else []
+        except (OSError, ValueError, RuntimeError):
+            continue
+        for target in targets:
+            has_target = True
+            reason = None
+            if command in LISTING_COMMANDS:
+                reason = _listing_reason(target if target.is_dir() else target.parent)
+            elif target.is_dir():
+                if command in SEARCH_COMMANDS:
+                    reason = _search_dir_reason(target)
+            elif command not in NON_READING_COMMANDS:
+                reason = check_file_read(str(target))
+            if reason:
+                return reason, cwd
+
+    if not has_target and not piped:
+        if command in LISTING_COMMANDS:
+            return _listing_reason(cwd), cwd
+        recursive = command in {"rg", "ag"} or (
+            command == "grep" and any(re.match(r"^-\w*[rR]|^--recursive$", w) for w in words[1:])
+        )
+        if recursive and _has_seteuk_context(cwd):
+            return _search_dir_reason(cwd), cwd
+    return None, cwd
+
+
+def _check_mcp_args(value, cwd: Path) -> str | None:
+    """외부 도구 인자에 들어 있는 파일 경로와 로컬 서버 주소를 검사한다."""
+    if isinstance(value, dict):
+        for key in CODE_ARG_KEYS:
+            if isinstance(value.get(key), str) and SHELL_ALWAYS_SENSITIVE.search(_nfc(value[key])):
+                return "개인정보 보호 차단: 실행할 코드에 민감 파일 이름이 들어 있습니다. 공식 로컬 CLI만 사용하세요."
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            reason = _check_mcp_args(item, cwd)
+            if reason:
+                return reason
+        return None
+    if not isinstance(value, str):
+        return None
+    if LOCAL_SERVER_TOKEN_RE.search(value):
+        return LOCAL_SERVER_REASON
+    if value.lower().startswith("file:"):
+        value = re.sub(r"^file:/*(?=[A-Za-z]:)", "", unquote(value), flags=re.IGNORECASE)
+    if len(value) > 1000 or "\n" in value or not re.search(r"\.\w{2,5}$", value):
+        return None
+    return check_file_read(str(_shell_path(value, cwd)))
+
+
+def _first(args: dict, *keys: str) -> str:
+    return next((str(args[k]) for k in keys if args.get(k)), "")
+
+
+def _check_patch(patch_text: str, cwd: Path) -> str | None:
+    for m in re.finditer(r"^\*\*\*\s+(?:(?:Update|Add|Delete)\s+File|Move\s+to):\s+(.+)$", patch_text, re.MULTILINE):
+        reason = check_file_write(str(_shell_path(m.group(1).strip(), cwd)), [patch_text])
+        if reason:
+            return reason
     return None
 
 
 def evaluate(payload: dict) -> str | None:
-    cwd = str(payload.get("cwd") or "")
+    workspaces = payload.get("workspacePaths") or [""]
     if "toolCall" in payload:
         tc = payload.get("toolCall") or {}
         tool_name = str(tc.get("name") or "")
@@ -278,34 +504,65 @@ def evaluate(payload: dict) -> str | None:
         return None
 
     t = tool_name.lower()
-    if t in ("read_file", "read", "view_file", "grep", "grep_search"):
-        path = args.get("Path") or args.get("file_path") or args.get("path") or ""
-        return check_file_read(str(path))
+    # 훅 자신의 실행 폴더는 에이전트의 작업 폴더와 다를 수 있어 요청에 적힌 폴더로 경로를 푼다.
+    cwd = Path(_nfc(str(payload.get("cwd") or workspaces[0] or os.getcwd())))
+    if t in SHELL_TOOLS and _first(args, "Cwd", "cwd", "workdir"):
+        cwd = _shell_path(_nfc(_first(args, "Cwd", "cwd", "workdir")), cwd)
 
-    if t in ("write_file", "write", "edit_file", "edit", "multiedit", "apply_patch"):
-        path = args.get("Path") or args.get("file_path") or args.get("path") or ""
-        contents: list[str] = []
-        for k in ("Content", "content", "Replacement", "new_string", "patch", "input"):
-            if isinstance(args.get(k), str):
-                contents.append(args[k])
-        for ed in args.get("Edits") or args.get("edits") or []:
+    path = _first(args, *PATH_KEYS)
+    full = str(_shell_path(_nfc(path), cwd)) if path else ""
+
+    if t in READ_TOOLS:
+        return check_file_read(full)
+
+    if t in ("list_dir", "find_by_name"):
+        return _listing_reason(_shell_path(_nfc(_first(args, "DirectoryPath", "SearchDirectory", *PATH_KEYS) or "."), cwd))
+
+    if t in ("grep", "grep_search", "glob"):
+        base = _shell_path(_nfc(_first(args, "Path", "SearchPath", "path") or "."), cwd)
+        if t == "glob":
+            fixed = re.split(r"[*?\[{]", _nfc(str(args.get("pattern") or "")))[0]
+            folder = os.path.dirname(fixed)
+            return _listing_reason(base / folder if folder else base)
+        if base.is_dir():
+            return _search_dir_reason(base, _nfc(str(args.get("glob") or "")))
+        return check_file_read(str(base))
+
+    if t == "call_mcp_tool":
+        inner = args.get("Arguments")
+        if isinstance(inner, str):
+            try:
+                inner = json.loads(inner)
+            except ValueError:
+                return _fallback_reason(inner)
+        return _check_mcp_args(inner, cwd)
+
+    if t.startswith("mcp__") or t in ("webfetch", "generate_image"):
+        return _check_mcp_args(args, cwd)
+
+    if t in WRITE_TOOLS:
+        if t == "apply_patch" and not path:
+            # Codex는 패치 전문을 command에 담아 보낸다.
+            return _check_patch(_first(args, "command", "patch", "input"), cwd)
+        contents = [args[k] for k in CONTENT_KEYS if isinstance(args.get(k), str)]
+        for ed in args.get("Edits") or args.get("edits") or args.get("ReplacementChunks") or []:
             if isinstance(ed, dict):
-                for k in ("Replacement", "new_string"):
-                    if isinstance(ed.get(k), str):
-                        contents.append(ed[k])
-        if t == "apply_patch" and not path and contents:
-            patch_text = contents[0]
-            for m in re.finditer(r"^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s+(.+)$", patch_text, re.MULTILINE):
-                reason = check_file_write(m.group(1).strip(), [patch_text])
-                if reason:
-                    return reason
-            return None
-        return check_file_write(str(path), contents)
+                contents += [ed[k] for k in CONTENT_KEYS if isinstance(ed.get(k), str)]
+        return check_file_write(full, contents)
 
-    if t in ("run_command", "bash", "shell", "shell_command", "exec_command"):
+    if t in SHELL_TOOLS:
         cmd = args.get("CommandLine") or args.get("command") or args.get("cmd") or ""
-        return check_shell_command(str(cmd), cwd)
+        if isinstance(cmd, list):
+            cmd = " ".join(str(part) for part in cmd)
+        return check_shell_command(str(cmd), str(cwd))
 
+    return None
+
+
+def _fallback_reason(raw: str) -> str | None:
+    """정밀 검사를 못 할 때는 민감 파일 이름이 보이는 요청만 막는다."""
+    if SHELL_ALWAYS_SENSITIVE.search(_nfc(raw)):
+        return "개인정보 보호 차단: 요청을 해석하지 못했고 민감 파일 이름이 들어 있어 막았습니다."
     return None
 
 
@@ -321,11 +578,15 @@ def main() -> int:
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
-        print("{}")
-        return 0
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
 
     is_antigravity = "toolCall" in payload
-    reason = evaluate(payload)
+    try:
+        reason = evaluate(payload) if payload else _fallback_reason(raw)
+    except Exception:  # noqa: BLE001 — 가드의 오류가 조용한 허용이 되지 않게 한다
+        reason = _fallback_reason(raw)
     if reason:
         if is_antigravity:
             out = {"decision": "deny", "reason": reason}
@@ -340,9 +601,8 @@ def main() -> int:
         print(json.dumps(out, ensure_ascii=False))
         return 0
 
-    if is_antigravity:
-        print(json.dumps({"decision": "allow"}))
-    else:
+    # Antigravity에서 allow는 '자동 승인'이라 사용자의 권한 확인을 건너뛴다. 막을 일이 없으면 의견을 내지 않는다.
+    if not is_antigravity:
         print("{}")
     return 0
 

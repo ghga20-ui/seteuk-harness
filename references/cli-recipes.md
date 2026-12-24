@@ -27,7 +27,10 @@ python scripts/prepare_activity.py tokenize-score --activity "<활동폴더>" --
 python scripts/prepare_activity.py tokenize-memo --activity "<활동폴더>" --column "<메모열>"
 python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --preview
 python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --mask-box "0.0,0.0,1.0,0.14" --pages-per-student 1
+python scripts/prepare_activity.py merge-transcriptions --activity "<활동폴더>" --input "<전사1.json>" --input "<전사2.json>"
 ```
+
+`merge-transcriptions`는 스캔 답안 전사본에 점수·요소점수·등급을 붙여 `토큰본.json`을 만든다. `수준`은 채점표의 등급을 그대로 쓰거나, 교사가 확정해 활동프로파일 `평가구조.총점구간`에 적은 최저 점수로만 정한다. 둘 다 없으면 비워 두고 `점수는있고수준없음`으로 알린다. 구간을 나중에 정하거나 고치면 다시 실행한다.
 
 준비 완료 뒤 에이전트는 `<작업>/활동준비요약(AI용).json`과 `prepare_activity.py inspect`의 비식별 출력만 읽는다. `<작업>/활동준비(로컬전용).json`은 실제 경로·실명·학번을 담으므로 열지 않고, 위 `prepare_activity.py` 명령들이 로컬에서 직접 읽어 가명화·마스킹까지 처리한다. 아래 `pseudonymize.py` 단독 명령은 준비실 없이 개별 파일을 직접 지정할 때 사용한다.
 
@@ -50,11 +53,13 @@ python scripts/pseudonymize.py score "<채점표.xlsx>" --roster "<작업>/명�
 ## 토큰 초안 검증과 실명 저장
 
 ```powershell
-python scripts/verify_seteuk.py "<토큰초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json"
-python scripts/verify_seteuk.py "<의미검수병합초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json" --require-semantic-review
+python scripts/verify_seteuk.py "<토큰초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json" --memos "<작업>/관찰메모.json"
+python scripts/verify_seteuk.py "<의미검수병합초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json" --memos "<작업>/관찰메모.json" --require-semantic-review
 python scripts/pseudonymize.py finalize "<의미검수병합초안.json>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --out "<작업>/실명초안.json"
 python scripts/verify_seteuk.py "<작업>/실명초안.json" --profile "<작업>/활동프로파일.json" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --submitted "<작업>/매핑.json" --expected-count <확정인원> --save "<결과>/세특초안.xlsx"
 ```
+
+`--memos`는 관찰메모를 쓰는 활동에서만 붙인다. 검증기는 짝의 `세특` 구절이 본문에, `원문` 구절이 `출처`가 가리키는 자료에 실제로 있는지 대조한다(띄어쓰기 차이는 무시). 없으면 `PAIR_NOT_IN_DRAFT`·`PAIR_NOT_IN_SOURCE` FAIL이다. 채점표가 출처인 짝처럼 대조할 자료가 없으면 `PAIR_SOURCE_UNCHECKED` WARN으로 남는다. `--save`는 의미검수 결과의 완결성을 항상 함께 검사한다.
 
 ## 전체 초안 생성과 자동 재개
 

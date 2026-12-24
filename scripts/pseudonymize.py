@@ -1526,7 +1526,7 @@ SENSITIVE_GLOBS = ("매핑*.json", "명렬*.json", "관찰메모*.json", "참고
                    "배분*.json", "생성계약*.json", "세특실행*.json", "세특작성*.json",
                    "세특학생묶음*.json", "토큰초안*.json", "토큰확정*.json",
                    "의미검수*.json", "실명초안*.json", "검수diff(AI용)*.json", ".review_diff_verified.json",
-                   "활동준비(로컬전용)*.json", "생성입력*.json", "책정보*.json",
+                   "활동준비(로컬전용)*.json", ".세특활동진행중.json", "생성입력*.json", "책정보*.json",
                    "페이지매핑*.json", "마스킹안내*.json",
                    "확인*.html", "검수*.html")
 
@@ -3114,7 +3114,8 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
     """
     profile = profile or {}
     target = int(profile.get("목표바이트", 700))
-    limit = int(profile.get("상한바이트", 760))
+    from verify_seteuk import byte_limit
+    limit = byte_limit(profile)
     activity = profile.get("활동명") or mapping.get("활동") or ""
 
     if rules is None:

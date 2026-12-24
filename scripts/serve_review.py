@@ -165,7 +165,7 @@ def main(argv=None) -> int:
         print(f"검수.html을 찾을 수 없습니다: {result_dir}")
         return 1
 
-    token = secrets.token_urlsafe(24)
+    token = "seteuk-" + secrets.token_urlsafe(24)  # 훅이 AI 접속을 알아보는 접두어
     server = _ReviewServer(("127.0.0.1", int(args.port)), result_dir, token)
     url = f"http://127.0.0.1:{server.server_port}/?token={token}"
     print(f"세특 자동 저장 검수 화면을 열었습니다: {url}", flush=True)

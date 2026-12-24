@@ -12,12 +12,13 @@ import argparse
 import hashlib
 import html as html_mod
 import json
+import math
 import re
 import secrets
 import sys
 import threading
 import webbrowser
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +38,8 @@ PREP_JS = TOOLS_DIR / "활동준비.js"
 LOCAL_MANIFEST_NAME = "활동준비(로컬전용).json"
 SAFE_SUMMARY_NAME = "활동준비요약(AI용).json"
 PROFILE_DRAFT_NAME = "활동프로파일_초안.json"
+# 준비 전부터 개인정보 훅이 이 폴더의 원본을 막게 하는 표식. destroy가 함께 지운다.
+ACTIVITY_MARKER_NAME = ".세특활동진행중.json"
 # 산출물 위치: 교사가 여는 파일은 결과 폴더에, 나머지는 그 안의 작업 폴더에 둔다.
 OUTPUT_DIR_NAME = "세특 결과"
 WORK_DIR_NAME = "작업파일"
@@ -580,7 +583,7 @@ def finalize_preparation(activity_dir, config: dict) -> dict:
     }
     profile_draft = {
         "활동명": activity_name,
-        "목표바이트": target_bytes, "최대바이트": max_bytes,
+        "목표바이트": target_bytes, "상한바이트": max_bytes, "최대바이트": max_bytes,
         "평가자료확인일": safe_summary["작성설정"]["평가확인일"],
         "예외": {"미제출": safe_summary["작성설정"]["미제출처리"]},
         "입력준비상태": safe_summary["준비상태"],
@@ -704,7 +707,7 @@ def serve_preparation(activity_dir, open_browser=True, port=0, force=False) -> i
         if status["ready"]:
             print("활동 준비가 이미 끝났고 입력 자료도 바뀌지 않았습니다. 문장 인터뷰를 이어가세요.")
             return 0
-    token = secrets.token_urlsafe(24)
+    token = "seteuk-" + secrets.token_urlsafe(24)  # 훅이 AI 접속을 알아보는 접두어
     server = _PreparationServer(("127.0.0.1", int(port)), root, token)
     url = f"http://127.0.0.1:{server.server_port}/?token={token}"
     print(f"세특 활동 준비실을 열었습니다: {url}")
@@ -998,11 +1001,13 @@ def sync_roster_from_manifest(activity_dir) -> dict:
     # 활동프로파일_초안.json 내용을 활동프로파일.json에 병합(기존 확정값 보존)
     profile_path = work / "활동프로파일.json"
     profile: dict = {}
+    previous_max = None
     if profile_path.is_file():
         try:
             profile = json.loads(profile_path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError):
             profile = {}
+        previous_max = profile.get("최대바이트")
     draft_path = work / PROFILE_DRAFT_NAME
     if draft_path.is_file():
         try:
@@ -1017,6 +1022,10 @@ def sync_roster_from_manifest(activity_dir) -> dict:
     if ws.get("목표바이트"):
         profile["목표바이트"] = ws["목표바이트"]
     if ws.get("최대바이트"):
+        # 검증기가 읽는 이름은 상한바이트다. 교사가 검수 뒤 따로 올린 상한은 지키고,
+        # 준비실의 값이 새로 바뀌었을 때만 따라간다.
+        if not profile.get("상한바이트") or previous_max not in (None, ws["최대바이트"]):
+            profile["상한바이트"] = ws["최대바이트"]
         profile["최대바이트"] = ws["최대바이트"]
     if ws.get("평가확인일"):
         profile["평가자료확인일"] = ws["평가확인일"]
@@ -1364,7 +1373,8 @@ def tokenize_memo_from_manifest(activity_dir, column: str | None = None) -> dict
     if not obs_items:
         raise ValueError("관찰 메모를 읽을 자료가 준비실에 연결되어 있지 않습니다.")
 
-    merged: dict[str, str] = {}
+    merged: dict[str, list[str]] = defaultdict(list)
+    unread = 0
     excluded = 0
     name_warnings = 0
     seen_targets: set[tuple[str, str | None]] = set()
@@ -1378,11 +1388,13 @@ def tokenize_memo_from_manifest(activity_dir, column: str | None = None) -> dict
             if fpath.suffix.lower() == ".xlsx":
                 res = pseudonymize.parse_memo_xlsx(fpath, sheet=item.get("시트"), column=column)
                 if not isinstance(res, tuple):
+                    unread += 1
                     continue
                 pairs = res[0]
             elif fpath.suffix.lower() in {".txt", ".md"}:
                 pairs = pseudonymize.parse_memo_text(fpath)
             else:
+                unread += 1
                 continue
             for sid, memo in pairs:
                 tok = mapping.get("map", {}).get(str(sid))
@@ -1391,9 +1403,11 @@ def tokenize_memo_from_manifest(activity_dir, column: str | None = None) -> dict
                     continue
                 masked, warns = pseudonymize.pseudonymize_text(str(memo), roster, mapping, owner_id=str(sid))
                 name_warnings += len(warns)
-                merged[tok] = masked
+                if masked not in merged[tok]:
+                    merged[tok].append(masked)
 
-    out_items = [{"토큰": t, "메모": m} for t, m in merged.items()]
+    # 한 학생의 메모가 여러 파일·시트·행에 있으면 모두 남긴다.
+    out_items = [{"토큰": t, "메모": "\n".join(notes)} for t, notes in merged.items()]
     leak_count = sum(
         1
         for it in out_items
@@ -1406,6 +1420,8 @@ def tokenize_memo_from_manifest(activity_dir, column: str | None = None) -> dict
     pseudonymize._write_json({"items": out_items}, out_path)
     return {
         "수집건수": len(out_items),
+        "메모수": sum(len(notes) for notes in merged.values()),
+        "읽지못한자료": unread,
         "제외_매핑없음": excluded,
         "이름치환경고": name_warnings,
         "학번유출": 0,
@@ -2266,7 +2282,7 @@ def serve_mask_ui(
         print("스캔 PDF/이미지 답안 자료가 없습니다.")
         return 1
 
-    token = secrets.token_urlsafe(24)
+    token = "seteuk-" + secrets.token_urlsafe(24)  # 훅이 AI 접속을 알아보는 접두어
     server = _MaskServer(("127.0.0.1", int(port)), root, token, class_pages, mask_boxes or [], pages_per_student)
     url = f"http://127.0.0.1:{server.server_port}/?token={token}"
     print(f"스캔 마스킹·학생 연결 확인실을 열었습니다: {url}")
@@ -2285,14 +2301,37 @@ def serve_mask_ui(
     return 0
 
 
+def _score_bands(work: Path) -> list[tuple[float, str]]:
+    """교사가 활동프로파일에 확정한 총점구간을 높은 순으로 읽는다. 없으면 빈 목록이다."""
+    profile_path = work / "활동프로파일.json"
+    if not profile_path.is_file():
+        return []
+    profile = pseudonymize._read_json(profile_path)
+    structure = profile.get("평가구조") if isinstance(profile, dict) else None
+    bands = structure.get("총점구간") if isinstance(structure, dict) else None
+    if not bands:
+        return []
+    valid = isinstance(bands, dict) and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in bands.values())
+    if not valid or len(set(bands.values())) != len(bands):
+        raise ValueError(
+            '활동프로파일의 평가구조.총점구간은 {"수준 이름": 그 수준의 최저 점수} 꼴이어야 하고, '
+            "최저 점수는 서로 다른 숫자여야 합니다.")
+    return sorted(((v, k) for k, v in bands.items()), reverse=True)
+
+
 def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
-    """전사된 토큰본 JSON들을 로컬에서 명렬·매핑과 대사해 잔여 실명·학번을 마스킹하고 점수·수준을 결합한다."""
+    """전사된 토큰본 JSON들을 로컬에서 명렬·매핑과 대사해 잔여 실명·학번을 마스킹하고 점수·수준을 결합한다.
+
+    수준은 교사가 준 등급이나 교사가 확정한 총점구간으로만 정하고, 없으면 비워 둔다.
+    """
     root, manifest = _load_manifest_or_raise(activity_dir)
     work = _work_dir(root)
     roster = pseudonymize._read_json(work / "명렬.json")
     mapping = pseudonymize._read_json(work / "매핑.json")
     rev_map = {tok: sid for sid, tok in mapping.get("map", {}).items()}
 
+    bands = _score_bands(work)
     scores_by_tok: dict[str, dict] = {}
     score_path = work / "점수.json"
     if score_path.is_file():
@@ -2323,9 +2362,9 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
         name_warnings += len(warns)
         sc_info = scores_by_tok.get(tok, {})
         score_val = sc_info.get("점수")
-        tier = None
-        if isinstance(score_val, (int, float)):
-            tier = "상" if score_val >= 18 else ("중" if score_val >= 11 else "하")
+        tier = sc_info.get("등급")
+        if tier is None and isinstance(score_val, (int, float)):
+            tier = next((name for low, name in bands if score_val >= low), None)
         entry = {
             "토큰": tok,
             "반": item.get("반") or s.get("반") or "",
@@ -2335,6 +2374,9 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
             "판독주의": item.get("판독주의", []),
             "본문": masked_body,
         }
+        for key in ("등급", "요소점수"):
+            if key in sc_info:
+                entry[key] = sc_info[key]
         out_items.append(entry)
 
     leak_count = sum(
@@ -2348,13 +2390,23 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
 
     out_path = work / "토큰본.json"
     pseudonymize._write_json({"items": out_items}, out_path)
-    return {
+    levels = Counter(str(it["수준"]) for it in out_items if it["수준"] is not None)
+    no_level = sum(1 for it in out_items if it["점수"] is not None and it["수준"] is None)
+    result = {
         "병합인원": len(out_items),
+        "수준분포": dict(levels),
+        "점수는있고수준없음": no_level,
         "예상제출인원": len(rev_map),
         "본문이름치환경고": name_warnings,
         "학번유출": 0,
         "저장경로": str(out_path),
     }
+    if no_level:
+        result["안내"] = (
+            "총점구간에 들지 않는 점수가 있습니다. 구간의 최저 점수를 교사에게 확인하세요." if bands else
+            "총점구간이 없어 수준을 비워 두었습니다. 교사에게 구간을 확인해 활동프로파일의 "
+            "평가구조.총점구간에 적고 다시 실행하세요.")
+    return result
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2421,11 +2473,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _mark_activity(activity_dir) -> None:
+    """개인정보 훅이 준비 완료 전에도 이 폴더를 세특 활동으로 알아보게 한다."""
+    root = Path(activity_dir).resolve()
+    if not root.is_dir():
+        return  # 잘못된 경로 안내는 각 명령이 한다
+    marker = _work_dir(root) / ACTIVITY_MARKER_NAME
+    if not marker.exists():
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("{}\n", encoding="utf-8")
+
+
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
+    _mark_activity(args.activity)
     if args.command == "scan":
         try:
             result = scan_activity(args.activity)

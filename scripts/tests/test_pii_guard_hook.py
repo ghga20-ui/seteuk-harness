@@ -24,7 +24,7 @@ def _run_hook(payload: dict) -> dict:
         encoding="utf-8",
         check=True,
     )
-    return json.loads(proc.stdout)
+    return json.loads(proc.stdout or "{}")
 
 
 def test_blocks_sensitive_internal_files_both_hosts(tmp_path):
@@ -50,7 +50,7 @@ def test_allows_raw_scoresheet_outside_active_seteuk_and_blocks_when_active(tmp_
     score_xlsx.write_bytes(b"")
     # 활성 세특 작업파일이 없으면 허용 (일반 수업 작업 방해 금지)
     ag_free = _run_hook({"toolCall": {"name": "read_file", "args": {"Path": str(score_xlsx)}}})
-    assert ag_free["decision"] == "allow"
+    assert "decision" not in ag_free
 
     # 세특 작업파일(명렬.json)이 생기면 차단
     work = tmp_path / "세특 결과" / "작업파일"
@@ -77,7 +77,7 @@ def test_review_diff_requires_verified_stamp(tmp_path):
         json.dumps({"sha256": sha}), encoding="utf-8"
     )
     allowed = _run_hook({"toolCall": {"name": "read_file", "args": {"Path": str(diff_path)}}})
-    assert allowed["decision"] == "allow"
+    assert "decision" not in allowed
 
 
 def test_shell_allows_official_cli_and_blocks_bypass(tmp_path):
@@ -92,7 +92,7 @@ def test_shell_allows_official_cli_and_blocks_bypass(tmp_path):
         },
         "cwd": str(tmp_path),
     })
-    assert ok["decision"] == "allow"
+    assert "decision" not in ok
 
     bad = _run_hook({
         "toolCall": {
@@ -128,7 +128,7 @@ def test_wiki_write_blocks_tokens_and_student_ids():
     clean = _run_hook({
         "toolCall": {"name": "write_file", "args": {"Path": wiki_file, "Content": "2026-12-23 익명 통계: 58명"}}
     })
-    assert clean["decision"] == "allow"
+    assert "decision" not in clean
 
 
 def test_pseudonymize_new_flags_and_diff_stamp(tmp_path):

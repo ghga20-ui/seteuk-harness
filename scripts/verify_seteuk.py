@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 # wiki/규칙.json이 없거나 손상됐을 때의 내장 기본값
@@ -124,6 +125,17 @@ def autofill_subjects(drafts: dict) -> tuple[int, int]:
     return filled, blank
 
 
+def byte_limit(profile: dict) -> int:
+    """활동의 상한 바이트. 준비실이 쓰던 이름(최대바이트)도 같은 뜻으로 읽는다.
+
+    두 이름이 어긋나 준비실에서 정한 상한이 무시되고 기본값 760이 적용된 적이 있다.
+    """
+    for key in ("상한바이트", "최대바이트"):
+        if profile.get(key) not in (None, ""):
+            return int(profile[key])
+    return int(DEFAULT_RULES["상한바이트"])
+
+
 def check_text(text: str, profile: dict, exempt: bool = False, rules: dict | None = None):
     """단일 세특 본문을 검사한다. 반환: (utf8 바이트수, [(레벨, 코드, 메시지)])."""
     if rules is None:
@@ -154,7 +166,7 @@ def check_text(text: str, profile: dict, exempt: bool = False, rules: dict | Non
         issues.append(("FAIL", "BANNED_CHAR", f"금지 특수문자 '{match.group()}' 포함"))
 
     # 바이트 한도 및 문두 검사
-    limit = int(profile.get("상한바이트", 760))
+    limit = byte_limit(profile)
     target = int(profile.get("목표바이트", 700))
     if nbytes > limit:
         issues.append(("FAIL", "BYTE_OVER", f"{nbytes}바이트로 상한 {limit} 초과"))
@@ -179,6 +191,61 @@ def _structured_pairs(student: dict) -> list[dict]:
     if not isinstance(pairs, list):
         return []
     return [pair for pair in pairs if isinstance(pair, dict) and "id" in pair]
+
+
+def _span_text(value) -> str:
+    """띄어쓰기·줄바꿈·따옴표 모양의 차이를 지운 대조용 문자열."""
+    text = unicodedata.normalize("NFC", str(value or ""))
+    text = re.sub("[‘’`´]", "'", re.sub("[“”]", '"', text))
+    return "".join(text.split())
+
+
+MEMO_SOURCE = re.compile(r"관찰|메모|비고")
+EVALUATION_SOURCE = re.compile(r"채점|점수|평가|루브릭|등급")
+
+
+def validate_pair_spans(student: dict, answer: str | None = None,
+                        memo: str | None = None) -> list[tuple[str, str, str]]:
+    """짝의 두 구절이 세특과 출처에 실제로 있는지 확인한다.
+
+    의미가 맞는지는 의미검수와 교사의 몫이다. 여기서는 존재하지 않는 근거를
+    지어낸 짝만 막는다. answer·memo가 None이면 그 자료를 받지 못한 것이라
+    확인하지 못했다고 알린다(WARN). 메시지에는 구절을 되뱉지 않는다.
+    """
+    pairs = student.get("짝", [])
+    if not isinstance(pairs, list):
+        return []
+    draft = _span_text(student.get("세특", ""))
+    issues: list[tuple[str, str, str]] = []
+    unchecked = 0
+    for index, pair in enumerate(pairs, start=1):
+        if not isinstance(pair, dict):
+            issues.append(("FAIL", "PAIR_INVALID", f"{index}번째 짝이 객체가 아닙니다"))
+            continue
+        claim, evidence = _span_text(pair.get("세특")), _span_text(pair.get("원문"))
+        if not claim or not evidence:
+            issues.append(("FAIL", "PAIR_EMPTY", f"{index}번째 짝에 세특 또는 원문 구절이 없습니다"))
+            continue
+        if claim not in draft:
+            issues.append(("FAIL", "PAIR_NOT_IN_DRAFT",
+                           f"{index}번째 짝의 세특 구절이 본문에 없습니다"))
+        origin = str(pair.get("출처") or "")
+        if MEMO_SOURCE.search(origin):
+            haystack = memo
+        elif EVALUATION_SOURCE.search(origin):
+            haystack = None
+        else:
+            haystack = answer
+        if haystack is None:
+            unchecked += 1
+        elif evidence not in _span_text(haystack):
+            issues.append(("FAIL", "PAIR_NOT_IN_SOURCE",
+                           f"{index}번째 짝의 원문 구절이 표시된 출처에 없습니다 — "
+                           "출처 문장을 그대로 옮기거나 짝없음으로 돌리세요"))
+    if unchecked:
+        issues.append(("WARN", "PAIR_SOURCE_UNCHECKED",
+                       f"짝 {unchecked}건은 출처 자료가 없어 원문 구절을 확인하지 못했습니다"))
+    return issues
 
 
 def _structured_review_targets(student: dict) -> list[dict]:
@@ -408,7 +475,8 @@ def load_submitted_ids(path) -> set[str]:
 
 
 def verify_drafts(drafts: dict, profile: dict, roster: dict | None = None,
-                   submitted: set[str] | None = None) -> dict:
+                   submitted: set[str] | None = None,
+                   require_semantic_review: bool = False) -> dict:
     """전체 초안을 검사해 보고서를 만든다. 이름 혼입은 반 전체 명단으로 검사한다.
 
     roster({"students":[{"학번","이름"}]})를 주면 명렬 대조를 수행한다:
@@ -457,6 +525,9 @@ def verify_drafts(drafts: dict, profile: dict, roster: dict | None = None,
             text = student.get("세특", "")
             exempt = bool(student.get("예외", False))
             nbytes, issues = check_text(text, profile, exempt=exempt)
+            issues += validate_semantic_review(
+                student, require_complete=require_semantic_review
+            )
             issues += validate_evaluation_contract(student, profile)
             if sid and sid in seen_ids:
                 # 같은 학번이 두 반에 있으면 오귀속이 확정적으로 일어난다 —
@@ -548,7 +619,8 @@ def detect_stage(drafts: dict) -> str:
 
 def verify_token_drafts(drafts: dict, profile: dict,
                         sources: dict[str, str] | None = None,
-                        require_semantic_review: bool = False) -> dict:
+                        require_semantic_review: bool = False,
+                        memos: dict[str, str] | None = None) -> dict:
     """토큰 초안(§6)을 검사한다. 식별자가 토큰뿐이라 stdout에 그대로 찍어도 안전하다.
 
     단, "토큰뿐"은 값이 정말 토큰(S-XXXX)일 때만 참이다. detect_stage는 키의
@@ -601,6 +673,12 @@ def verify_token_drafts(drafts: dict, profile: dict,
                 student, require_complete=require_semantic_review
             )
             issues += validate_evaluation_contract(student, profile)
+            if (ci, si) not in invalid:
+                issues += validate_pair_spans(
+                    student,
+                    answer=None if sources is None else sources.get(token, ""),
+                    memo=None if memos is None else memos.get(token, ""),
+                )
             # DUP_TOKEN은 형식이 유효한 토큰끼리만 본다 — 오염 값을 집합에 넣는
             # 것 자체가 비교·출력 경로를 만들고, 그 중복은 TOKEN_INVALID가 잡는다.
             if (ci, si) not in invalid:
@@ -678,6 +756,17 @@ def save_xlsx(drafts: dict, report: dict, out_path) -> None:
     wb.save(out_path)
 
 
+def _texts_by_token(path, keys: tuple[str, ...]) -> dict[str, str]:
+    """토큰별 텍스트를 모은다. 같은 토큰이 여러 번 나오면 모두 이어 붙인다."""
+    with open(path, encoding="utf-8-sig") as f:
+        data = json.load(f)
+    parts: dict[str, list[str]] = {}
+    for item in data.get("items", []):
+        texts = [str(item[key]) for key in keys if item.get(key)]
+        parts.setdefault(str(item.get("토큰", "")), []).extend(texts)
+    return {token: "\n\n".join(texts) for token, texts in parts.items()}
+
+
 def main(argv=None) -> int:
     import argparse
     import json
@@ -704,6 +793,9 @@ def main(argv=None) -> int:
     parser.add_argument("--sources",
                         help='토큰본 JSON 경로(선택, 토큰 단계 전용) — {"items":[{"토큰","본문"}]}. '
                              "주면 원문 표현 차용(BORROWED) 검사를 수행한다")
+    parser.add_argument("--memos",
+                        help="관찰메모 JSON 경로(선택, 토큰 단계 전용). 출처가 관찰 메모인 짝의 "
+                             "원문 구절이 실제 메모에 있는지 대조한다")
     parser.add_argument(
         "--require-semantic-review", action="store_true",
         help="토큰 단계의 짝 단위 의미검수 후 사용한다. 신규 산출물은 의미검수대상으로 표시된 "
@@ -751,14 +843,14 @@ def main(argv=None) -> int:
     if stage == "token":
         sources = None
         if args.sources:
-            src_data = json.load(open(args.sources, encoding="utf-8"))
-            sources = {str(it.get("토큰", "")): str(it.get("본문", ""))
-                       for it in src_data.get("items", [])}
+            sources = _texts_by_token(args.sources, ("제목", "본문"))
         else:
-            print("원문 차용 검사 생략(--sources 토큰본.json 미지정)")
+            print("원문 차용·짝 원문 대조 생략(--sources 토큰본.json 미지정)")
+        memos = _texts_by_token(args.memos, ("메모",)) if args.memos else None
         report = verify_token_drafts(
             drafts, profile, sources=sources,
             require_semantic_review=args.require_semantic_review,
+            memos=memos,
         )
         for row in report["rows"]:
             # 표시는 유효 토큰이거나 "N번째 학생"(선검증 위반)뿐이다 — 형식
@@ -810,7 +902,12 @@ def main(argv=None) -> int:
         # §6 토큰 단계의 몫이고, 여기서 조용히 못 본 척하면 사용자는 검사가
         # 됐다고 믿는다 — 안 했다고 말한다.
         print("원문 차용 검사는 토큰 단계 전용입니다 — --sources를 무시합니다(§6에서 수행하세요)")
-    report = verify_drafts(drafts, profile, roster=roster, submitted=submitted)
+    # 저장할 때는 의미검수 결과의 완결성도 함께 본다. 토큰 단계의
+    # --require-semantic-review를 빠뜨려도 검수 없는 초안이 저장되지 않는다.
+    report = verify_drafts(
+        drafts, profile, roster=roster, submitted=submitted,
+        require_semantic_review=args.require_semantic_review or bool(args.save),
+    )
 
     # 매핑 값 검증 결과는 행별 출력보다 먼저 알린다 — 번역된 행을 읽기 전에
     # 번역 자체를 못 믿는다는 사실이 stdout에 있어야 한다. FAIL 총계에 넣어
