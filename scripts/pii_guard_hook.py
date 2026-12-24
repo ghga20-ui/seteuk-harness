@@ -5,6 +5,9 @@
 Claude Code·Codex와 Antigravity의 PreToolUse stdin JSON 형식을 자동 판별해
 학생 실명·학번·매핑·검수본·미검증 검수diff 열람 및 위키 오염을 시스템 레벨에서
 사전 차단(deny)한다.
+
+파일 차단은 세특 폴더('세특 결과'가 있는 활동 폴더와 그 안쪽)에서만 적용한다.
+다른 폴더의 파일은 이름이 같아도 막지 않는다.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
-# ── 항상 차단할 세특 내부 민감 파일명 패턴 (어느 폴더에서든 에이전트 열람 금지) ──
+# ── 세특 폴더 안에서 항상 차단할 민감 파일명 패턴 (파기 뒤 남은 파일도 포함) ──
 ALWAYS_BLOCKED_NAME_PATTERNS = (
     re.compile(r"^명렬.*\.json$", re.IGNORECASE),
     re.compile(r"^매핑.*\.json$", re.IGNORECASE),
@@ -171,6 +174,44 @@ def _has_seteuk_context(path: Path) -> bool:
     return _activity_root(path) is not None
 
 
+def _in_seteuk_folder(path: Path) -> bool:
+    """'세특 결과' 폴더의 안쪽이거나 그 폴더를 가진 활동 폴더의 경로인지 본다.
+
+    진행 상태와 무관하다. 파기한 뒤에도 실명 검수본은 폴더에 남기 때문이다.
+    """
+    try:
+        cur = Path(os.path.abspath(path))
+        if any(_nfc(part) == "세특 결과" for part in cur.parts):
+            return True
+        for folder in [cur, *cur.parents][:5]:
+            if (folder / "세특 결과").is_dir():
+                return True
+    except (OSError, ValueError):
+        return True  # 위치를 알 수 없으면 막는 쪽으로 판단한다
+    return False
+
+
+def _refers_to_seteuk_folder(text: str, cwd: Path) -> bool:
+    """민감 파일 이름이 든 명령·코드가 세특 폴더를 가리키는지 본다."""
+    if "세특 결과" in re.sub(r"[\\`] ", " ", text):
+        return True
+    # 앞선 cd의 대상을 풀지 못했으면 어느 폴더인지 알 수 없다.
+    if not cwd.is_dir() or _in_seteuk_folder(cwd):
+        return True
+    for word in {*_words(text), *re.split(r"[\s\"'()=,;<>]+", text)}:
+        if not word or len(word) > 400 or "\n" in word:
+            continue
+        if re.search(r"[$%]", word) and SHELL_ALWAYS_SENSITIVE.search(word):
+            return True  # 변수로 적힌 경로는 풀 수 없다
+        if re.search(r"[/\\]", word) or word.startswith("~"):
+            try:
+                if _in_seteuk_folder(_shell_path(word, cwd)):
+                    return True
+            except (OSError, ValueError, RuntimeError):
+                return True
+    return False
+
+
 def _in_output(path: Path, root: Path) -> bool:
     try:
         parts = path.relative_to(root).parts
@@ -283,6 +324,8 @@ def check_file_read(path_str: str) -> str | None:
     p = Path(_nfc(path_str))
     name = _nfc(p.name)
     norm_full = _nfc(path_str).replace("\\", "/")
+    if not _in_seteuk_folder(p):
+        return None
 
     for marker in ALWAYS_BLOCKED_DIR_MARKERS:
         if marker in norm_full:
@@ -312,7 +355,7 @@ def check_file_write(path_str: str, contents: list[str]) -> str | None:
     norm = _nfc(path_str).replace("\\", "/").lower()
 
     # 세특 내부 실명 산출물은 CLI만 생성해야 한다
-    if not _is_skill_source_path(path_str):
+    if not _is_skill_source_path(path_str) and _in_seteuk_folder(p):
         for pat in ALWAYS_BLOCKED_NAME_PATTERNS:
             if pat.search(name):
                 return (
@@ -380,14 +423,16 @@ def check_shell_command(cmd: str, cwd_str: str) -> str | None:
     if not cmd:
         return None
     cwd = Path(_nfc(cwd_str)) if cwd_str else Path.cwd()
-    for segment, piped in _split_segments(_nfc(cmd)):
-        reason, cwd = _check_segment(segment, piped, cwd)
+    cmd = _nfc(cmd)
+    named = "세특 결과" in re.sub(r"[\\`] ", " ", cmd)  # 변수에 담아 뒤 조각에서 쓰는 경우까지 본다
+    for segment, piped in _split_segments(cmd):
+        reason, cwd = _check_segment(segment, piped, cwd, named)
         if reason:
             return reason
     return None
 
 
-def _check_segment(segment: str, piped: bool, cwd: Path) -> tuple[str | None, Path]:
+def _check_segment(segment: str, piped: bool, cwd: Path, named: bool = False) -> tuple[str | None, Path]:
     """명령 조각 하나를 검사한다. (차단 사유, 다음 조각의 작업 폴더)를 돌려준다."""
     nested = "$(" in segment or "<(" in segment or re.search(r"`[^`]+`", segment)
     if not nested and (TEST_RUN_RE.search(segment) or OFFICIAL_CLI_RE.search(segment)):
@@ -400,7 +445,7 @@ def _check_segment(segment: str, piped: bool, cwd: Path) -> tuple[str | None, Pa
         return LOCAL_SERVER_REASON, cwd
 
     match = SHELL_ALWAYS_SENSITIVE.search(segment)
-    if match:
+    if match and (named or _refers_to_seteuk_folder(segment, cwd)):
         return (
             f"개인정보 보호 차단: 셸 명령에서 민감 파일('{match.group()}')을 직접 읽거나 조작할 수 없습니다. "
             "공식 로컬 CLI(pseudonymize.py / verify_seteuk.py / make_review_html.py 등)만 사용하세요."
@@ -458,7 +503,8 @@ def _check_mcp_args(value, cwd: Path) -> str | None:
     """외부 도구 인자에 들어 있는 파일 경로와 로컬 서버 주소를 검사한다."""
     if isinstance(value, dict):
         for key in CODE_ARG_KEYS:
-            if isinstance(value.get(key), str) and SHELL_ALWAYS_SENSITIVE.search(_nfc(value[key])):
+            code = _nfc(value[key]) if isinstance(value.get(key), str) else ""
+            if SHELL_ALWAYS_SENSITIVE.search(code) and _refers_to_seteuk_folder(code, cwd):
                 return "개인정보 보호 차단: 실행할 코드에 민감 파일 이름이 들어 있습니다. 공식 로컬 CLI만 사용하세요."
         value = list(value.values())
     if isinstance(value, list):

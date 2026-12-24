@@ -27,7 +27,59 @@ def _run_hook(payload: dict) -> dict:
     return json.loads(proc.stdout or "{}")
 
 
+def _denied(payload: dict) -> bool:
+    return "deny" in json.dumps(_run_hook(payload))
+
+
+def test_name_rules_apply_only_inside_seteuk_folder(tmp_path):
+    plain = tmp_path / "일반"
+    act = tmp_path / "활동"
+    plain.mkdir()
+    (act / "세특 결과").mkdir(parents=True)  # 파기 뒤처럼 작업파일이 없는 상태
+    names = ("명렬.json", "검수본(실명·보관용).json", "검수.html", "확인사항.html", "세특초안.xlsx",
+             "검수diff(AI용).json")
+    for name in names:
+        for folder in (plain, act, act / "세특 결과"):
+            (folder / name).write_text("{}", encoding="utf-8")
+        read = lambda p: {"tool_name": "Read", "tool_input": {"file_path": str(p)}}
+        assert not _denied(read(plain / name)), name
+        assert _denied(read(act / name)), name
+        assert _denied(read(act / "세특 결과" / name)), name
+
+    def sh(cmd, cwd):
+        return {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(cwd)}
+
+    p, a = plain.as_posix(), act.as_posix()
+    assert not _denied(sh("git log -- 검수.html", plain))
+    assert not _denied(sh("cat 검수본.json", plain))
+    assert not _denied(sh(f'cat "{p}/검수.html"', tmp_path))
+    for cmd in (
+        f'cat "{a}/검수.html"',
+        f'cat "{a}/세특 결과/검수.html"',
+        f"cat {a}/세특\\ 결과/검수.html",
+        f'cd "{a}" && cat 검수.html',
+        f'D="{a}/세특 결과"; cat "$D"/검수.html',
+        'cat "$D/검수.html"',
+        'cd "$D" && cat 검수.html',
+        "cat ../활동/검수.html",
+        f"python -c \"print(open('{a}/검수.html').read())\"",
+    ):
+        assert _denied(sh(cmd, plain)), cmd
+    assert _denied(sh("cat 검수.html", act))
+
+    def write(p):
+        return {"tool_name": "Write", "tool_input": {"file_path": str(p), "content": "x"}}
+    assert not _denied(write(plain / "검수.html"))
+    assert _denied(write(act / "검수.html"))
+
+    def code(text):
+        return {"tool_name": "mcp__x__run", "tool_input": {"code": text}, "cwd": str(plain)}
+    assert not _denied(code("open('검수.html')"))
+    assert _denied(code(f"open('{a}/검수.html')"))
+
+
 def test_blocks_sensitive_internal_files_both_hosts(tmp_path):
+    (tmp_path / "세특 결과").mkdir()
     for name in (
         "명렬.json",
         "매핑.json",
@@ -114,7 +166,7 @@ def test_shell_allows_official_cli_and_blocks_bypass(tmp_path):
 
 
 def test_wiki_write_blocks_tokens_and_student_ids():
-    wiki_file = r"C:\Users\admin\.claude\skills\seteuk-harness\wiki\활동이력\2026-12_테스트.md"
+    wiki_file = r"C:\Users\teacher\.claude\skills\seteuk-harness\wiki\활동이력\2026-12_테스트.md"
     bad_tok = _run_hook({
         "toolCall": {"name": "write_file", "args": {"Path": wiki_file, "Content": "학생 S-19E8 우수"}}
     })
@@ -196,7 +248,7 @@ def test_codex_tools_are_guarded(tmp_path):
     bad_patch = _run_hook({
         "tool_name": "apply_patch",
         "tool_input": {
-            "patch": "*** Begin Patch\n*** Update File: C:\\Users\\admin\\.claude\\skills\\seteuk-harness\\wiki\\활동이력\\test.md\n+학생 S-AB12 우수\n*** End Patch"
+            "patch": "*** Begin Patch\n*** Update File: C:\\Users\\teacher\\.claude\\skills\\seteuk-harness\\wiki\\활동이력\\test.md\n+학생 S-AB12 우수\n*** End Patch"
         },
     })
     assert bad_patch["hookSpecificOutput"]["permissionDecision"] == "deny"
