@@ -33,10 +33,10 @@ README의 '개인정보 차단 훅 등록'도 함께 해줘.
 
 ~~~text
 git clone https://github.com/ghga20-ui/seteuk-harness ~/.claude/skills/seteuk-harness
-python -m pip install openpyxl Pillow
+python -m pip install openpyxl Pillow pymupdf
 ~~~
 
-`Pillow`는 사진이나 스캔 답안을 쓸 때만 필요합니다.
+`Pillow`와 `pymupdf`는 사진이나 PDF 답안을 쓸 때만 필요합니다.
 
 ### 2. 개인정보 차단 훅 등록
 
@@ -174,7 +174,7 @@ Codex와 Antigravity에서도 쓸 수 있도록 [AGENTS.md](AGENTS.md)를 두었
 ## 개발
 
 ~~~text
-python -m pip install pytest openpyxl Pillow
+python -m pip install pytest openpyxl Pillow pymupdf
 python -m pytest scripts/tests -q
 node tools/tests/<테스트 파일>.mjs
 ~~~
