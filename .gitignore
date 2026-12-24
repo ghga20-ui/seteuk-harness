@@ -32,3 +32,9 @@ __pycache__/
 # 로컬 임시 미리보기·외부 디자인 참고
 out/
 seed-design/
+
+# 내부 작업 문서 — 로컬에만 둔다
+docs/ux/
+PRODUCT.md
+DESIGN.md
+.impeccable/

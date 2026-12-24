@@ -2,8 +2,8 @@
 """검수.html 생성기 — 검수번들.json을 검수템플릿.html에 심는다.
 
 file:// 로 여는 페이지는 옆 파일(fetch)을 읽을 수 없으므로, 검수 데이터는
-HTML 안에 <script type="application/json"> 블록으로 심는 것이 유일한 길이다
-(docs/ux 실측). 심을 때 JSON 문자열의 < 를 \\u003c 로 바꾼다 — 학생 글에
+HTML 안에 <script type="application/json"> 블록으로 심는 것이 유일한 길이다.
+심을 때 JSON 문자열의 < 를 \\u003c 로 바꾼다 — 학생 글에
 닫는 스크립트 태그가 있으면 화면 전체가 조용히 죽는 사고를 막는 필수
 이스케이프다.
 
