@@ -347,6 +347,8 @@ ok(T.REVIEW.canSaveLocal() === false, "다시 로드하면 저장 전 상태로 
      "저장 버튼이 하나다(1단계/2단계 버튼 없음)");
   ok(html.includes('id="btn-savebox"') && html.includes("검수 결과 저장"),
      "저장 버튼은 동작 목적을 이름으로 설명한다");
+  ok(/#ghost,#editor\{[^}]*letter-spacing:normal/.test(html),
+    "밑줄 층과 편집 칸의 자간이 같아야 줄바꿈 위치가 맞는다");
   ok(html.includes("#ghost mark.ev{background:transparent}"),
      "세특 근거 표식이 평상시 문구를 가리지 않는다");
   ok(html.includes("#ghost span.orphan{color:transparent"),

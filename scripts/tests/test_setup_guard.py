@@ -37,6 +37,7 @@ def _launch(shell, payload, env=None):
 def test_launcher_blocks_canary_and_fails_closed(shell, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(setup_guard.tempfile, "gettempdir", lambda: str(tmp_path))
     assert setup_guard.main(["check"]) == 0
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     canary = re.search(r"점검 파일: (.+)", capsys.readouterr().out).group(1)
     assert setup_guard.OPEN_NOTICE in Path(canary).read_text(encoding="utf-8")
 
@@ -45,7 +46,9 @@ def test_launcher_blocks_canary_and_fails_closed(shell, tmp_path, monkeypatch, c
 
     denied = _launch(shell, read(canary))["hookSpecificOutput"]
     assert denied["permissionDecision"] == "deny" and "로컬 전용" in denied["permissionDecisionReason"]
-    assert _launch(shell, read(tmp_path / "a.txt")) == {}
+    assert _launch(shell, read(tmp_path / "a.md")) == {}
+    # 준비 명령을 아직 실행하지 않은 작업 폴더의 원본도 막는다(--skill 전달 확인)
+    assert "deny" in json.dumps(_launch(shell, read(tmp_path / "답안.xlsx")))
 
     # 파이썬을 찾지 못하면 통과가 아니라 차단
     if os.name == "nt":
@@ -56,7 +59,7 @@ def test_launcher_blocks_canary_and_fails_closed(shell, tmp_path, monkeypatch, c
         bin_dir.mkdir()
         (bin_dir / "dirname").symlink_to(shutil.which("dirname"))
         env = {**os.environ, "PATH": str(bin_dir)}
-    denied = _launch(shell, read(tmp_path / "a.txt"), env)["hookSpecificOutput"]
+    denied = _launch(shell, read(tmp_path / "a.md"), env)["hookSpecificOutput"]
     assert denied["permissionDecision"] == "deny" and "파이썬" in denied["permissionDecisionReason"]
 
 
@@ -104,3 +107,17 @@ def test_register_creates_missing_file_and_refuses_broken_json(tmp_path, monkeyp
         path.write_text(broken, encoding="utf-8")
         assert setup_guard.main(["register", "--host", "codex"]) == 1
         assert path.read_text(encoding="utf-8") == broken
+
+
+def test_practice_material_is_fictional_and_ready_to_use():
+    """연습용 자료에는 정해 둔 가상 학생만 있고, 답안 열을 자동으로 알아볼 수 있어야 한다."""
+    from openpyxl import load_workbook
+    folder = SCRIPTS.parent / "examples" / "환경 문제 해결 제안서 쓰기"
+    fictional = {"강가상", "김연습", "나견본", "도모의", "문시범", "박표본", "신가공", "윤허구"}
+    rows = {}
+    for path in folder.iterdir():
+        assert path.name in {"제안서 답안.xlsx", "제안서 채점표.xlsx"}
+        rows[path.stem] = list(load_workbook(path)["1반"].iter_rows(values_only=True))
+    assert rows["제안서 답안"][0] == ("학번", "이름", "답안")
+    assert {r[1] for r in rows["제안서 채점표"][1:]} == fictional
+    assert fictional - {r[1] for r in rows["제안서 답안"][1:]} == {"윤허구"}  # 미제출 예시

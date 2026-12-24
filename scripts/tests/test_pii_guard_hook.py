@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -255,3 +256,81 @@ def test_codex_tools_are_guarded(tmp_path):
         },
     })
     assert bad_patch["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def _skill_denied(payload: dict, project: Path) -> bool:
+    """SKILL.md의 훅처럼 --skill로, 준비 명령을 아직 실행하지 않은 폴더에서 돌린다."""
+    proc = subprocess.run(
+        [sys.executable, "-I", str(SCRIPTS_DIR / "pii_guard_hook.py"), "--skill"],
+        input=json.dumps(payload, ensure_ascii=False), capture_output=True, text=True, encoding="utf-8",
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)}, check=True)
+    return "deny" in proc.stdout
+
+
+def test_skill_session_protects_folder_before_any_prepare_command(tmp_path):
+    act, other = tmp_path / "활동", tmp_path / "다른 폴더"
+    for folder in (act, other):
+        (folder / "2반").mkdir(parents=True)
+        for name in ("채점표.xlsx", "독서 답안.xlsx", "2반/10101_가나다.hwpx", "수행평가 안내.pdf", "메모.md"):
+            (folder / name).write_text("x", encoding="utf-8")
+    skill = act / ".claude" / "skills" / "seteuk-harness" / "wiki"
+    skill.mkdir(parents=True)
+
+    def call(tool, **args):
+        return {"tool_name": tool, "tool_input": args, "cwd": str(act)}
+
+    leaks = [
+        call("Bash", command="ls"), call("Bash", command="find . -type f"), call("Bash", command="ls 2반"),
+        call("PowerShell", command="Get-ChildItem -Recurse"), call("Glob", pattern="**/*"),
+        call("Read", file_path=str(act / "채점표.xlsx")), call("Read", file_path=str(act / "독서 답안.xlsx")),
+        call("Bash", command="cat 2반/*.hwpx"),
+        call("Bash", command="python -c \"import openpyxl; openpyxl.load_workbook('독서 답안.xlsx')\""),
+        call("Bash", command="python - <<'E'\nimport pandas as pd\npd.read_excel('독서 답안.xlsx')\nE"),
+        call("Bash", command="python -c \"import os; print(os.listdir('.'))\""),
+    ]
+    allowed = [
+        call("Bash", command="python scripts/prepare_activity.py scan --activity ."),
+        call("Bash", command="ls .claude/skills/seteuk-harness/wiki"), call("Bash", command="git status"),
+        call("PowerShell", command='Get-Content "$k/requirements.txt"'),
+        call("Read", file_path=str(act / "수행평가 안내.pdf")), call("Read", file_path=str(act / "메모.md")),
+        call("Read", file_path=str(other / "채점표.xlsx")), call("Bash", command=f'ls "{other.as_posix()}"'),
+    ]
+    for payload in leaks:
+        assert _skill_denied(payload, act), payload
+        assert not _denied(payload), payload  # 스킬을 부르지 않은 대화는 그대로 통과
+    for payload in allowed:
+        assert not _skill_denied(payload, act), payload
+
+    # 산출 폴더의 토큰본은 열 수 있어야 한다.
+    work = act / "세특 결과" / "작업파일"
+    work.mkdir(parents=True)
+    (work / "전사 사본.png").write_text("x", encoding="utf-8")
+    assert not _skill_denied(call("Read", file_path=str(work / "전사 사본.png")), act)
+    assert not _skill_denied(call("Bash", command='ls "세특 결과/작업파일"'), act)
+    assert _skill_denied(call("Bash", command="ls"), act)
+
+
+def test_skill_session_ignores_home_and_skill_folder(monkeypatch):
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    home = Path.home()
+    for wide in (home, home.parent, Path(home.anchor), SCRIPTS_DIR.parent / "seteuk-harness"):
+        assert pii_guard_hook._session_root(str(wide)) is None, wide
+    assert pii_guard_hook._session_root(str(home / "활동")) == home / "활동"
+
+
+def test_inline_code_cannot_open_active_answers(tmp_path):
+    work = tmp_path / "세특 결과" / "작업파일"
+    work.mkdir(parents=True)
+    (work / ".세특활동진행중.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "독서 답안.xlsx").write_text("x", encoding="utf-8")
+    (work / "토큰본.json").write_text("{}", encoding="utf-8")
+
+    def sh(cmd):
+        return {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(tmp_path)}
+
+    for cmd in ("py -c \"import openpyxl; openpyxl.load_workbook('독서 답안.xlsx')\"",
+                "py -c 'import pandas; pandas.read_excel(\"독서 답안.xlsx\")'",
+                "py -c \"import glob; print(glob.glob('*.xlsx'))\"",
+                "py -c \"from pathlib import Path; print(list(Path('.').iterdir()))\""):
+        assert _denied(sh(cmd)), cmd
+    assert not _denied(sh("py -c \"import json; print(json.load(open('세특 결과/작업파일/토큰본.json')))\""))

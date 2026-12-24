@@ -23,6 +23,8 @@ wiki/성장/*
 검수.html
 *.xlsx
 *.xls
+# 연습용 자료는 지어낸 학생만 담는다
+!examples/**/*.xlsx
 
 # 파이썬
 __pycache__/

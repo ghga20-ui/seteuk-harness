@@ -13,9 +13,10 @@
 
 ## 개인정보 훅 점검
 
-새 대화마다 가장 먼저 실행한다. 출력된 점검 파일을 열어 막히면 정상이다. 열리면 멈추고, 사용자 승인을 받아 등록한다. 등록은 기존 설정을 유지하고 바꾸기 전 사본(`.seteuk-backup`)을 남긴다.
+새 대화마다 활동 폴더의 목록이나 파일을 보기 전에 위에서부터 실행한다. `scan`은 폴더에 활동 표시를 남기고, 그때부터 훅이 원본을 막는다. 출력된 점검 파일을 열어 막히면 정상이다. 열리면 멈추고, 사용자 승인을 받아 등록한다. 등록은 기존 설정을 유지하고 바꾸기 전 사본(`.seteuk-backup`)을 남긴다.
 
 ```powershell
+python scripts/prepare_activity.py scan --activity "<활동폴더>"
 python scripts/setup_guard.py check
 python scripts/setup_guard.py register --host <claude|codex|antigravity>
 ```

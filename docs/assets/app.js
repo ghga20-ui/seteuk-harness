@@ -28,7 +28,7 @@
   }
 
   function setupInterviewChoices() {
-    const output = one("#selected-length");
+    const output = one("#selected-focus");
     const choices = all(".choice[data-choice]");
     if (!output || !choices.length) return;
 
@@ -76,10 +76,10 @@
     button.addEventListener("click", () => {
       const approved = button.getAttribute("aria-pressed") !== "true";
       button.setAttribute("aria-pressed", String(approved));
-      button.textContent = approved ? "반영됨 · 되돌리기" : "이 규칙 반영하기";
+      button.textContent = approved ? "승인 취소" : "규칙 승인";
       draft.textContent = approved ? draft.dataset.after : draft.dataset.before;
       note.textContent = approved
-        ? "교사가 승인한 선택 규칙이 다음 활동의 초안에 반영됐습니다."
+        ? "승인한 규칙을 다음 활동의 초안에 적용한 모습입니다."
         : "규칙을 승인하면 문장이 어떻게 달라지는지 볼 수 있습니다.";
       panel.classList.toggle("is-learned", approved);
     });
@@ -134,6 +134,8 @@
     const tabs = all(".agent-tabs [role='tab']");
     const name = one("#agent-name");
     const panel = one("#install-panel");
+    const support = one("#agent-support");
+    const steps = all("[data-agent-step]");
     if (!tabs.length || !name || !panel) return;
 
     function select(tab, focus = false) {
@@ -143,6 +145,8 @@
         item.tabIndex = selected ? 0 : -1;
       });
       name.textContent = `${tab.dataset.agent}에서 시작하기`;
+      if (support) support.textContent = tab === tabs[0] ? support.dataset.basic : support.dataset.trial;
+      steps.forEach((step) => { step.hidden = step.dataset.agentStep !== tab.dataset.agent; });
       panel.setAttribute("aria-labelledby", tab.id);
       if (focus) tab.focus();
     }

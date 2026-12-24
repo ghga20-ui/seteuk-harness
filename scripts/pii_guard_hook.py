@@ -8,6 +8,9 @@ Claude Code·Codex와 Antigravity의 PreToolUse stdin JSON 형식을 자동 판�
 
 파일 차단은 세특 폴더('세특 결과'가 있는 활동 폴더와 그 안쪽)에서만 적용한다.
 다른 폴더의 파일은 이름이 같아도 막지 않는다.
+
+SKILL.md에 적힌 훅은 --skill을 붙여 부른다. 이때는 스킬을 부른 대화에서만 실행되므로,
+준비 명령이 활동 폴더에 표시를 남기기 전에도 그 대화의 작업 폴더를 활동 폴더로 본다.
 """
 from __future__ import annotations
 
@@ -57,7 +60,7 @@ RAW_DATA_SUFFIXES = {
     ".xlsx", ".xls", ".xlsm", ".csv", ".tsv", ".hwp", ".hwpx", ".docx", ".pdf",
     ".png", ".jpg", ".jpeg", ".txt",
 }
-REFERENCE_NAME_RE = re.compile(r"안내|루브릭|평가기준|채점기준|평가계획|문항|활동지|양식")
+REFERENCE_NAME_RE = re.compile(r"안내|루브릭|평가기준|채점기준|평가계획|문항|활동지|양식|^requirements\.txt$")
 PRIVATE_ROLES = {"population", "answer", "evaluation", "observation"}
 
 ACTIVITY_MARKER = ".세특활동진행중.json"
@@ -93,9 +96,11 @@ WHITELISTED_SCRIPTS = (
 
 INLINE_READER_RE = re.compile(
     r"(?:Get-Content|Select-String|Import-Csv|Import-Excel|\bcat\b|\btype\b|\bhead\b|\btail\b|\bmore\b|"
-    r"\b(?:python3?|py)\b[^|;]*\s-c\b|\bopenpyxl\b|\bpandas\b|read_text\(|json\.load\()",
+    r"\b(?:python3?|py)\b[^|;]*\s-c\b|\bopenpyxl\b|\bpandas\b|read_text\(|json\.load\(|"
+    r"load_workbook\(|read_excel\(|read_csv\()",
     re.IGNORECASE,
 )
+INLINE_LISTING_RE = re.compile(r"\b(?:listdir|scandir|iterdir|walk|r?glob)\(")
 
 # 공식 CLI를 '실행'하는 조각만 면제한다. 이름이 어딘가 들어 있다는 이유로는 면제하지 않는다.
 OFFICIAL_CLI_RE = re.compile(
@@ -123,6 +128,10 @@ LOCAL_SERVER_REASON = (
     "교사가 브라우저에서 직접 열어야 합니다."
 )
 WALK_LIMIT = 3000
+
+# 스킬을 부른 대화의 작업 폴더. --skill로 실행됐을 때만 채운다.
+SESSION_ROOT: Path | None = None
+SESSION_EXEMPT_PARTS = {".claude", ".codex", ".agents", ".gemini", ".git", "seteuk-harness"}
 CODE_ARG_KEYS = ("code", "script", "function", "expression")
 
 # 도구마다 다른 이름을 한 동작으로 모은다(뒤쪽은 Antigravity IDE 계열의 이름).
@@ -150,7 +159,38 @@ def _is_skill_source_path(path_str: str) -> bool:
     return "/seteuk-harness/tools/" in norm or "/seteuk-harness/scripts/" in norm
 
 
+def _session_root(cwd: str) -> Path | None:
+    """스킬을 부른 대화에서 활동 폴더로 볼 작업 폴더를 정한다.
+
+    홈 폴더처럼 넓은 곳과 스킬 자체의 폴더는 활동 폴더가 아니다. 그런 곳에서 시작하면
+    준비 명령이 남기는 표시로만 활동 폴더를 알아본다.
+    """
+    raw = os.environ.get("CLAUDE_PROJECT_DIR") or cwd
+    if not raw:
+        return None
+    root = Path(os.path.abspath(_nfc(raw)))
+    home = Path(os.path.abspath(Path.home()))
+    if root == home or root in home.parents or root.parent == root:
+        return None
+    return None if SESSION_EXEMPT_PARTS & {part.lower() for part in root.parts} else root
+
+
+def _in_session_root(path: Path) -> bool:
+    if SESSION_ROOT is None:
+        return False
+    try:
+        parts = Path(os.path.abspath(path)).relative_to(SESSION_ROOT).parts
+    except (OSError, ValueError):
+        return False
+    return not SESSION_EXEMPT_PARTS & {part.lower() for part in parts}
+
+
 def _activity_root(path: Path) -> Path | None:
+    """이 경로를 보호할 활동 폴더. 준비 이력이 있는 폴더가 먼저고, 없으면 대화의 작업 폴더다."""
+    return _active_root(path) or (SESSION_ROOT if _in_session_root(path) else None)
+
+
+def _active_root(path: Path) -> Path | None:
     """이 경로가 속한 진행 중 세특 활동 폴더를 찾는다.
 
     세특 하네스가 실행 중일 때만 원본 열람을 차단하고, 파기(destroy) 뒤나
@@ -214,10 +254,10 @@ def _refers_to_seteuk_folder(text: str, cwd: Path) -> bool:
 
 def _in_output(path: Path, root: Path) -> bool:
     try:
-        parts = path.relative_to(root).parts
+        parts = Path(os.path.abspath(path)).relative_to(os.path.abspath(root)).parts
     except ValueError:
         return False
-    return bool(parts) and _nfc(parts[0]) == "세특 결과"
+    return "세특 결과" in {_nfc(part) for part in parts}
 
 
 def _raw_file_reason(path: Path) -> str | None:
@@ -248,7 +288,9 @@ def _raw_file_reason(path: Path) -> str | None:
     return (
         f"개인정보 보호 차단: 세특 활동 폴더 내 원본 실명 파일('{name}')은 AI가 직접 열 수 없습니다. "
         "prepare_activity.py / pseudonymize.py로 가명화·토큰화한 뒤 토큰본만 읽으세요. "
-        "세특 작업이 끝난 폴더라면 교사 승인 후 destroy로 정리하면 풀립니다."
+        + ("세특 작업이 끝난 폴더라면 교사 승인 후 destroy로 정리하면 풀립니다."
+           if SESSION_ROOT is None else
+           "세특 스킬을 부른 대화에서는 작업 폴더의 원본을 끝까지 막습니다. 다른 작업에 필요한 파일은 새 대화에서 여세요.")
     )
 
 
@@ -324,7 +366,7 @@ def check_file_read(path_str: str) -> str | None:
     p = Path(_nfc(path_str))
     name = _nfc(p.name)
     norm_full = _nfc(path_str).replace("\\", "/")
-    if not _in_seteuk_folder(p):
+    if not _in_seteuk_folder(p) and not _in_session_root(p):
         return None
 
     for marker in ALWAYS_BLOCKED_DIR_MARKERS:
@@ -432,6 +474,26 @@ def check_shell_command(cmd: str, cwd_str: str) -> str | None:
     return None
 
 
+def _inline_reason(segment: str, cwd: Path) -> str | None:
+    """인라인 코드의 따옴표 안에 적힌 자료 파일과 폴더 목록 함수를 검사한다."""
+    for quote in "\"'":
+        for text in re.findall(rf"{quote}([^{quote}\n]{{1,300}}?)\\?{quote}", segment):
+            if Path(text).suffix.lower() not in RAW_DATA_SUFFIXES:
+                continue
+            try:
+                path = _shell_path(text, cwd)
+                targets = glob.glob(str(path), recursive=True)[:WALK_LIMIT] if "*" in text else [str(path)]
+            except (OSError, ValueError, RuntimeError):
+                continue
+            for target in targets:
+                reason = check_file_read(target)
+                if reason:
+                    return reason
+    if INLINE_LISTING_RE.search(segment) and "세특 결과" not in segment:
+        return _listing_reason(cwd)
+    return None
+
+
 def _check_segment(segment: str, piped: bool, cwd: Path, named: bool = False) -> tuple[str | None, Path]:
     """명령 조각 하나를 검사한다. (차단 사유, 다음 조각의 작업 폴더)를 돌려준다."""
     nested = "$(" in segment or "<(" in segment or re.search(r"`[^`]+`", segment)
@@ -462,6 +524,9 @@ def _check_segment(segment: str, piped: bool, cwd: Path, named: bool = False) ->
                     f"개인정보 보호 차단: 세특 활동 중 원본 실명 파일('{kw}')을 임의 셸/파이썬 명령으로 "
                     "열 수 없습니다. pseudonymize.py(roster/issue/answers/score/memo)를 사용하세요."
                 ), cwd
+        reason = _inline_reason(segment, cwd)
+        if reason:
+            return reason, cwd
 
     has_target = False
     for word in words[1:]:
@@ -630,6 +695,9 @@ def main() -> int:
 
     is_antigravity = "toolCall" in payload
     try:
+        if "--skill" in sys.argv[1:]:
+            global SESSION_ROOT
+            SESSION_ROOT = _session_root(str(payload.get("cwd") or ""))
         reason = evaluate(payload) if payload else _fallback_reason(raw)
     except Exception:  # noqa: BLE001 — 가드의 오류가 조용한 허용이 되지 않게 한다
         reason = _fallback_reason(raw)

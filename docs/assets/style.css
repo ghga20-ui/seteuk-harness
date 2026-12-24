@@ -744,6 +744,36 @@ mark[data-pair-mark].is-active {
   text-underline-offset: 5px;
 }
 
+.screens {
+  padding: 0 0 120px;
+  background: var(--surface);
+}
+
+.screen-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  margin-top: 40px;
+  align-items: start;
+}
+
+.screen-figure {
+  margin: 0;
+}
+
+.screen-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+}
+
+.screen-figure figcaption {
+  margin-top: 12px;
+  color: var(--ink-2);
+  font-size: .9rem;
+}
+
 .teacher-needs {
   padding: 110px 0;
 }
@@ -923,8 +953,17 @@ mark[data-pair-mark].is-active {
   line-height: 1.95;
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
 .privacy-caution strong {
+  margin-right: 6px;
   color: var(--signal);
+}
+
+.privacy-caution + .privacy-caution {
+  margin-top: 12px;
 }
 
 .start {
@@ -1016,6 +1055,10 @@ mark[data-pair-mark].is-active {
   font-size: .9rem;
   line-height: 1.7;
   word-break: break-word;
+}
+
+.copy-status:empty {
+  display: none;
 }
 
 .copy-status {
@@ -1122,6 +1165,10 @@ mark[data-pair-mark].is-active {
 }
 
 @media (max-width: 720px) {
+  .screen-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .frame {
     padding-inline: 20px;
   }
