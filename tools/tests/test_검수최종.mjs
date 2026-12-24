@@ -334,16 +334,16 @@ ok(T.REVIEW.isDirty() === false, "로드 직후에는 미저장 수정이 없다
 // ── 확정 문구가 화면에 있다 ────────────────────────────────────
 {
   const html = readFileSync(new URL("../검수템플릿.html", import.meta.url), "utf-8");
-  ok(html.includes("왼쪽이 학생이 쓴 글, 오른쪽이 세특 초안입니다. 오른쪽만 고칠 수 있습니다."),
+  ok(html.includes("왼쪽은 학생 원문, 오른쪽은 세특 초안입니다. 오른쪽만 수정할 수 있습니다."),
      "확정 문구 1(좌우 안내)이 있다");
-  ok(html.includes("①② 같은 번호가 붙은 두 곳은 같은 내용입니다."),
+  ok(html.includes("같은 내용인지 확인하세요."),
      "확정 문구 2(짝 안내)가 있다");
-  ok(html.includes("저장하면 활동 폴더에 용도가 다른 파일 두 개가 생깁니다"), "확정 문구 3(저장 한 번)이 있다");
-  ok(html.includes("학생 실명이 있는 화면입니다 — 화면을 공유하거나 자리를 비울 때 닫아 주세요."),
+  ok(html.includes("활동 폴더에 파일 두 개를 저장합니다."), "확정 문구 3(저장 한 번)이 있다");
+  ok(html.includes("학생 실명 표시 화면입니다. 화면 공유나 자리 비움 시 창을 닫으세요."),
      "확정 문구 4(상단 실명 경고)가 있다");
-  ok(html.includes("원문과 같은 내용인지 봐 주세요"),
+  ok(html.includes("원문과 초안이 같은 내용인지 확인하세요"),
      "짝 있음도 단정하지 않는 어법이 있다");
-  ok(html.includes("수업에서 실제 있었던 일이면"), "짝 없음 유보 어법이 있다");
+  ok(html.includes("수업에서 확인한 사실이면"), "짝 없음 유보 어법이 있다");
   ok(!html.includes("명조") && !html.includes("고딕이"), "교사에게 서체 용어를 말하지 않는다");
   ok(!html.includes("순서가 곧 경계"), "격언식 문구가 없다");
   ok(html.includes("__검수데이터__"), "데이터 플레이스홀더가 있다");
@@ -357,8 +357,8 @@ const html = readFileSync(new URL("../검수템플릿.html", import.meta.url), "
 ok(!html.includes("대화창에 넣는 건") && !html.includes("대화창에는 이 파일만")
    && !html.includes("끌어다") && !html.includes("첨부"),
    "diff를 대화창에 올리라는 지시가 예비 경로로도 없다");
-ok(html.includes("검수 끝났어"),
-   "\"검수 끝났어\" 한마디로 끝난다는 안내가 있다");
+ok(html.includes("검수 완료"),
+   "\"검수 완료\" 입력 안내가 있다");
 ok(html.includes("폴더에서 읽습니다") || html.includes("폴더에서 직접 읽") || html.includes("폴더에서 읽어"),
    "파일은 에이전트가 폴더에서 읽는다고 말한다");
 

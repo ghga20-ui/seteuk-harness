@@ -1527,7 +1527,7 @@ SENSITIVE_GLOBS = ("매핑*.json", "명렬*.json", "관찰메모*.json", "참고
                    "세특학생묶음*.json", "토큰초안*.json", "토큰확정*.json",
                    "의미검수*.json", "실명초안*.json", "검수diff(AI용)*.json", ".review_diff_verified.json",
                    "활동준비(로컬전용)*.json", ".세특활동진행중.json", "생성입력*.json", "책정보*.json",
-                   "페이지매핑*.json", "마스킹안내*.json",
+                   "페이지매핑*.json", "마스킹안내*.json", "전사*.json", "마스킹요약*.json",
                    "확인*.html", "검수*.html")
 
 # 활동 폴더를 지정해도 결과·작업 폴더에 남은 민감 파일까지 찾는다.
@@ -2875,9 +2875,9 @@ def _cmd_detect(args) -> int:
 
 
 CONFIRM_HTML_NOTICE = (
-    "명단이 맞는지 훑어보세요. 고칠 것이 있으면 대화창에 "
-    "'3번째 학생 이름이 달라요' 식으로 말씀해 주세요 — 이름은 치지 마세요. "
-    "확인이 끝나면 이 파일은 지워도 됩니다 — 대화창에 말씀하시면 제가 지웁니다."
+    "명단을 확인하세요. 수정할 내용은 대화창에 "
+    "'3번째 학생 이름 수정'처럼 순번으로 입력하고, 실제 이름은 입력하지 마세요. "
+    "확인이 끝나면 이 파일은 삭제해도 됩니다."
 )
 
 
@@ -2916,7 +2916,7 @@ def _build_confirm_html(roster: dict, mapping: dict | None = None) -> str:
         )
         total_line = f"모두 {n}명 — 제출 {submitted}명, 미제출 {n - submitted}명입니다."
     else:
-        total_line = f"모두 {n}명입니다 — 반 명렬과 수가 같은지 먼저 봐 주세요."
+        total_line = f"모두 {n}명 — 반 명렬의 인원과 일치하는지 확인하세요."
 
     rows_html = "\n".join(body_rows)
     return f"""<!DOCTYPE html>
@@ -3091,7 +3091,8 @@ def _legacy_priority_reasons(structured: list[dict]) -> list[str]:
 
 
 def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None,
-                         profile: dict | None = None, rules: dict | None = None) -> dict:
+                         profile: dict | None = None, rules: dict | None = None,
+                         scan_pages: dict[str, list[str]] | None = None) -> dict:
     """실명 초안에 토큰을 붙여 브라우저 검수용 번들을 만든다.
 
     드라프트의 각 학생에 매핑표의 토큰을 붙인다(브라우저가 나중에 토큰 기준
@@ -3132,11 +3133,13 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
 
     token_map = mapping.get("map", {})
     source_by_token = {}
+    reading_by_token = {}
     if sources is not None:
         for item in sources.get("items", []):
             tok = item.get("토큰")
             if tok:
                 source_by_token[tok] = item.get("본문", "")
+                reading_by_token[tok] = item
 
     students_out = []
     for cls in drafts.get("classes", []):
@@ -3188,6 +3191,14 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
                 본문 = source_by_token.get(token, "") if token else ""
                 if 본문:
                     entry["원문"] = reidentify(본문, mapping)
+                reading = reading_by_token.get(token, {})
+                notes = [str(n) for n in reading.get("판독주의") or []]
+                if notes:
+                    entry["판독주의"] = notes
+                if notes or reading.get("신뢰도") == "낮음":
+                    add_reason("LOW_CONFIDENCE", "전사 확인: " + (", ".join(notes) or "신뢰도 낮음"))
+            if token and (scan_pages or {}).get(token):
+                entry["원본쪽"] = list(scan_pages[token])
 
             # 근거 짝 — 생성 루프가 초안에 실어 둔 짝 데이터를 화면까지 흘려보낸다.
             # 이걸 싣지 않으면 검수 화면의 짝 표시(이 도구의 핵심 장치)가 실전에서
@@ -3230,6 +3241,22 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
     }
 
 
+def _scan_pages_beside(sources_path) -> dict[str, list[str]]:
+    """토큰본 옆의 마스킹 요약에서 학생별 마스킹 사본 위치를 쪽 순서로 읽는다(없으면 빈 값)."""
+    if not sources_path:
+        return {}
+    work = Path(sources_path).parent
+    try:
+        listed = _read_json(work / "마스킹요약(AI용).json").get("마스킹파일목록", [])
+        pages: dict[str, list[str]] = {}
+        for page in sorted(listed, key=lambda x: int(x["쪽"])):
+            if (work / page["파일"]).is_file():
+                pages.setdefault(page["토큰"], []).append(page["파일"])
+        return pages
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def _cmd_review_bundle(args) -> int:
     try:
         drafts = _read_json(args.drafts)
@@ -3246,7 +3273,8 @@ def _cmd_review_bundle(args) -> int:
     sources = _read_json(args.sources) if args.sources else None
     profile = _read_json(args.profile) if args.profile else None
 
-    bundle = build_review_bundle(drafts, mapping, sources=sources, profile=profile)
+    bundle = build_review_bundle(drafts, mapping, sources=sources, profile=profile,
+                                 scan_pages=_scan_pages_beside(args.sources))
     _write_json(bundle, args.out)
 
     n = len(bundle["students"])

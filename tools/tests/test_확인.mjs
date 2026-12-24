@@ -15,7 +15,7 @@ function fresh() {
   ROSTER.parse();
   ROSTER.setExpectedCount("3");
   let msg = ROSTER.countMessage();
-  ok(msg.kind === "match" && msg.text.includes("3명을 읽었습니다") && msg.text.includes("3명과 같습니다"),
+  ok(msg.kind === "match" && msg.text.includes("3명을 읽었습니다") && msg.text.includes("3명과 일치합니다"),
      "인원 일치 문구", JSON.stringify(msg));
 }
 
@@ -26,8 +26,8 @@ function fresh() {
   ROSTER.setExpectedCount("48");
   const msg = ROSTER.countMessage();
   ok(msg.kind === "mismatch" &&
-     msg.text === "적어 두신 48명과 붙여넣은 3명이 다릅니다." &&
-     msg.sub === "명단에서 다시 세지 마시고, 어느 쪽이 맞는지 원본 표를 확인해 주세요.",
+     msg.text === "입력한 48명과 붙여넣은 3명이 다릅니다." &&
+     msg.sub === "명단에서 다시 세지 말고 어느 쪽이 맞는지 원본 표를 확인하세요.",
      "인원 불일치 문구가 브리프 문장과 정확히 같다", JSON.stringify(msg));
 }
 
@@ -37,12 +37,12 @@ function fresh() {
   els.get("src").value = "30101\t김가상\n30102\t이가상";
   ROSTER.parse();
   let msg = ROSTER.countMessage();
-  ok(msg.kind === "awaiting" && msg.escapeLabel === "모르겠습니다. 명단을 보고 정하겠습니다",
+  ok(msg.kind === "awaiting" && msg.escapeLabel === "명단 인원으로 진행",
      "인원 미입력 상태에 탈출구 문구가 있다", JSON.stringify(msg));
 
   ROSTER.useRosterCountInstead();
   msg = ROSTER.countMessage();
-  ok(msg.kind === "escaped" && msg.text === "명단에서 센 2명으로 진행합니다. 이 수는 따로 대조하지 않았습니다.",
+  ok(msg.kind === "escaped" && msg.text === "명단의 2명으로 진행합니다. 이 인원은 따로 대조하지 않았습니다.",
      "탈출구 사용 후 문구", JSON.stringify(msg));
   ok(ROSTER.state.expectedCount === 2 && ROSTER.state.expectedSource === "명단확인후",
      "탈출구를 쓰면 인원출처가 명단확인후로 기록된다", JSON.stringify(ROSTER.state.expectedSource));
@@ -78,7 +78,7 @@ function fresh() {
   ok(ROSTER.state.colConfirmed === true, "맞습니다를 누르면 colConfirmed가 참이 된다");
 }
 
-/* ── 열이 바뀌었습니다 (스왑) ─────────────────────────────────── */
+/* ── 열 바뀜 (스왑) ─────────────────────────────────── */
 {
   const { ROSTER, els } = fresh();
   // 이름 열이 먼저 오는 표: 값 판별로도 정상 판별되지만, 스왑 동작 자체를 검증한다
@@ -87,7 +87,7 @@ function fresh() {
   const before = { ...ROSTER.state.cols };
   ROSTER.swapColumns();
   ok(ROSTER.state.cols.id === before.name && ROSTER.state.cols.name === before.id,
-     "열이 바뀌었습니다 단추는 학번·이름 열 인덱스를 서로 바꾼다");
+     "열 바뀜 단추는 학번·이름 열 인덱스를 서로 바꾼다");
   ok(ROSTER.state.colConfirmed === false, "열을 바꾸면 확인 상태가 다시 미확인으로 돌아간다");
 }
 
@@ -115,7 +115,7 @@ function fresh() {
   ok(ROSTER.state.dupResolution === "keep-both", "둘 다 두기 선택이 기록된다");
 }
 
-/* ── 정오표: 0건이면 "버린 행은 없습니다" ─────────────────────── */
+/* ── 정오표: 0건이면 "건너뛴 행은 없습니다" ─────────────────────── */
 {
   const { ROSTER, els } = fresh();
   els.get("src").value = "30101\t김가상\n30102\t이가상";
@@ -123,7 +123,7 @@ function fresh() {
   ok(ROSTER.state.blank === 0, "빈 행이 없다");
   const { readFileSync } = await import("node:fs");
   const html = readFileSync(new URL("../도구.html", import.meta.url), "utf-8");
-  ok(html.includes("버린 행은 없습니다"), "0건일 때 상시 노출되는 문장이 소스에 있다");
+  ok(html.includes("건너뛴 행은 없습니다"), "0건일 때 상시 노출되는 문장이 소스에 있다");
 }
 
 /* ── 정오표: 빈 행 건너뜀 ────────────────────────────────────── */

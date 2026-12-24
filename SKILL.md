@@ -46,6 +46,7 @@ description: 수행평가 학생 원본과 교사 평가 자료를 가명화해 
 - [references/input-and-adapter-contract.md](references/input-and-adapter-contract.md): 입력, 기존 부분열, 안정 ID, 평가구조, 범교과 자료유형
 - [references/execution-contract.md](references/execution-contract.md): 환경, 개인정보 CLI, 순차 생성·저장·재개 게이트
 - [references/cli-recipes.md](references/cli-recipes.md): 단계별 실제 CLI 호출 형식
+- [references/transcription-guide.md](references/transcription-guide.md): 손글씨 답안을 글로 옮기는 지침과 출력 형식
 - [references/review-and-learning-contract.md](references/review-and-learning-contract.md): 짝 상태, 우선 검수, 검수 diff, 위키 폐쇄순환
 
 충돌 시 우선순위는 `핵심 불변식` → `wiki/규칙정본.md` → 해당 references → 활동프로파일의 사용자 확정값이다. 활동프로파일은 씨앗 규칙을 활동 범위에서 좁힐 수 있지만 개인정보·평가 선행·승인 원칙을 완화할 수 없다.
@@ -93,7 +94,7 @@ description: 수행평가 학생 원본과 교사 평가 자료를 가명화해 
 8. 활동 성격, 개인/팀 산출물, 학생당 파일 수, 언어, 창작물 여부 중 준비 자료에서 확정되지 않은 항목만 확인한다.
 9. 입력은 [입력·어댑터 계약](references/input-and-adapter-contract.md)에 따라 학생별 텍스트와 출처 메타데이터로 정규화한다. 실제 어댑터가 없는 유형은 지원한다고 말하지 않는다.
 10. 명렬 확보·학생 매핑·가명화는 로컬 CLI로 순차 수행한다. 에이전트는 명렬·매핑 내용을 열지 않고 인원·건수·분포만 확인한다.
-11. 이미지 입력은 마스킹 적용, 개수 대사, 파일명 정렬에 의한 결정론적 토큰 배정, 교사 표본 대조를 모두 통과해야 한다.
+11. 스캔·사진 답안은 `serve-mask`로 개인정보 마스킹 화면을 연다. 교사가 화면에서 가릴 칸과 보낼 칸, 쪽마다 어느 학생 것인지를 직접 확정해야 하며, 에이전트는 그 화면에 접속하지 않는다. 확정되면 `마스킹요약(AI용).json`에 적힌 사본만 [전사 지침](references/transcription-guide.md)대로 옮기고 `merge-transcriptions`로 합친다. `빠진쪽`·`전사없는제출자`·`모르는토큰`이 0이 아니면 초안 생성 전에 해결하거나 교사에게 알린다.
 12. 표본 토큰 2~3개의 가명화된 근거로 활동 성격을 파악한다.
 
 입력 레코드는 기존 부분열을 허용하되 안정 ID를 유지한다. 누락 열을 추정해 채우지 않으며, 유형·출처·상태를 명시적으로 보존한다. 상세 병합·하위 호환 규칙은 입력 계약을 따른다.
@@ -205,6 +206,8 @@ description: 수행평가 학생 원본과 교사 평가 자료를 가명화해 
 > - 지정된 파일이 없거나 읽히지 않으면 대안 파일을 찾지 말고 그 사실을 보고하고 멈춘다.
 > - 메인 대화가 지정하지 않은 파일에 쓰지 않는다. `활동프로파일.json`에는 절대 쓰지 않는다.
 > - 이유: 에이전트는 클라우드 LLM이라 실명을 읽는 순간 이미 전송이 끝나며 되돌릴 수 없다.
+
+전사 서브에이전트에는 위 계약과 함께 [전사 지침](references/transcription-guide.md)의 해당 안내문과 출력 형식을 그대로 넣고, 읽을 마스킹 사본의 경로를 하나씩 적는다.
 
 서브에이전트 반환은 `{학생묶음ID, 처리 건수, 실패 목록, 확인 필요 목록}`을 포함한다. 사용자 결정·전역 순서·민감 입력·전역 게이트는 메인 대화가 순차 수행한다. 생성 서브에이전트는 모델 호출 1회·도구 사용 금지·즉시 저장 계약을 따른다.
 

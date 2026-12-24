@@ -25,10 +25,18 @@ python scripts/prepare_activity.py sync-roster --activity "<활동폴더>"
 python scripts/prepare_activity.py tokenize-answers --activity "<활동폴더>"
 python scripts/prepare_activity.py tokenize-score --activity "<활동폴더>" --column "<총점열>"
 python scripts/prepare_activity.py tokenize-memo --activity "<활동폴더>" --column "<메모열>"
+python scripts/prepare_activity.py serve-mask --activity "<활동폴더>"
 python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --preview
 python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --mask-box "0.0,0.0,1.0,0.14" --pages-per-student 1
 python scripts/prepare_activity.py merge-transcriptions --activity "<활동폴더>" --input "<전사1.json>" --input "<전사2.json>"
 ```
+
+스캔·사진 답안은 `serve-mask` → 전사 → `merge-transcriptions` 순서로 처리한다. `mask-pages`는 화면을 열 수 없을 때만 쓴다(학생별 쪽 수가 모두 같아야 하고 이름 칸만 가린다).
+
+- `serve-mask`: 교사가 답안지 모양과 쪽별 학생을 확정하는 로컬 화면이다. 교사가 확정하거나 취소하면 명령이 끝난다. 다시 확정하면 앞서 만든 사본은 새 사본으로 바뀌므로 전사도 다시 한다. 양식 이름과 칸 좌표는 `~/.seteuk-harness/답안지양식.json`에 저장되어 다른 활동에서도 쓸 수 있다(학생 정보는 담지 않는다).
+- 전사: [전사 지침](transcription-guide.md)의 안내문과 출력 형식을 쓴다.
+- `merge-transcriptions`: 한 학생의 쪽을 번호순으로 잇는다. 같은 쪽의 글이 서로 다르거나 여러 쪽인데 `쪽`이 없으면 멈춘다. 전사에 없는 학생의 기존 `토큰본.json` 항목(타자 답안 등)은 그대로 둔다.
+- answer-reader(찬찬)에서 내려받은 `글로 옮긴 답안` 엑셀은 준비실에서 `학생 답안`으로 연결하고 `tokenize-answers`를 실행한다. 항목별 칸과 비고까지 읽으므로 전사를 다시 하지 않는다.
 
 `merge-transcriptions`는 스캔 답안 전사본에 점수·요소점수·등급을 붙여 `토큰본.json`을 만든다. `수준`은 채점표의 등급을 그대로 쓰거나, 교사가 확정해 활동프로파일 `평가구조.총점구간`에 적은 최저 점수로만 정한다. 둘 다 없으면 비워 두고 `점수는있고수준없음`으로 알린다. 구간을 나중에 정하거나 고치면 다시 실행한다.
 

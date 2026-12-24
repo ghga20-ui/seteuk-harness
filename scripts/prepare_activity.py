@@ -13,6 +13,7 @@ import hashlib
 import html as html_mod
 import json
 import math
+import os
 import re
 import secrets
 import sys
@@ -110,6 +111,19 @@ def infer_class_label(*texts: str, student_id: str | None = None) -> str | None:
     return class_from_student_id(student_id)
 
 
+# 카메라·스캐너·메신저가 붙인 이름. 뒤의 번호는 일련번호이지 학번이 아니다.
+CAMERA_NAME_RE = re.compile(
+    r"^(?:img|dsc[nf]?|pxl|mvimg|photo|scan|image|kakaotalk|screenshot|스크린샷|사진|스캔|캡처)(?![a-z가-힣])",
+    re.IGNORECASE)
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
+
+
+def _natural_key(path) -> list:
+    """IMG_2가 IMG_10보다 앞에 오도록 숫자는 숫자로 비교한다."""
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part)
+            for part in re.split(r"(\d+)", str(path).casefold()) if part]
+
+
 def parse_filename_identity(filename: str) -> dict:
     """학생별 파일명에서 학번과 이름 후보를 뽑는다.
 
@@ -118,13 +132,20 @@ def parse_filename_identity(filename: str) -> dict:
     전역 식별자로 쓰지 않고 준비 화면에서 확인 코드가 붙는다.
     """
     stem = Path(filename).stem
-    candidates = re.findall(r"(?<!\d)(\d{4,6})(?!\d)", stem)
+    # 촬영 날짜·시각(20261102_153000)과 0으로 시작하는 일련번호는 학번이 아니다.
+    undated = re.sub(r"(?<!\d)20\d{6}(?:[_\-\s]?\d{6}(?!\d))?", " ", stem)
+    candidates = [c for c in re.findall(r"(?<!\d)(\d{4,6})(?!\d)", undated) if not c.startswith("0")]
+    if CAMERA_NAME_RE.match(stem):
+        candidates = [c for c in candidates if re.fullmatch(r"[1-3]\d{4}", c)]
     student_id = candidates[0] if candidates else None
     if student_id and re.fullmatch(r"20\d{2}", student_id) and not re.match(r"20[1-3]\d{2}", student_id):
         student_id = None
     if student_id is None and not re.match(r"^\s*[1-3]\s*[-_]\s*\d{1,2}(?:\D|$)", stem):
         short = re.match(r"^\s*(\d{1,3})(?:[_\-\s]|$)", stem)
         student_id = short.group(1) if short else None
+        # '6_2학년3반_스캔.pdf'의 6은 자료 번호다. 반 전체를 묶은 PDF로 본다.
+        if student_id and Path(filename).suffix.lower() == ".pdf" and re.search(r"학년.{0,3}\d{1,2}\s*반", stem):
+            student_id = None
 
     name = None
     without_id = stem
@@ -266,11 +287,16 @@ def _table_sources(path: Path, root: Path, include_private: bool) -> list[dict]:
         students = result.get("students", [])
         if not students:
             continue
-        headers = " ".join(str(c) for row in rows[:8] for c in row if c)
+        # 첫 학생 줄부터는 머리글이 아니다. 학생 글 속의 '평가' 같은 말로 역할을 정하지 않는다.
+        first = str(students[0].get("이름") or "").strip()
+        end = next((i for i, row in enumerate(rows[:8]) if first and first in [str(c or "").strip() for c in row]), 8)
+        headers = " ".join(str(c) for row in rows[:end] for c in row if c)
         haystack = f"{path.stem} {sheet_name} {headers}".replace(" ", "")
         roles = ["population"]
         if any(word in haystack for word in EVALUATION_WORDS):
             roles.append("evaluation")
+        if pseudonymize._memo_has_data(rows, pseudonymize.ANSWER_HEADER_ALIASES):
+            roles.append("answer")
         class_label = _class_for_students(students, sheet_name, relative)
         source = {
             "source_id": _source_id("table-sheet", [relative], sheet_name, class_label or ""),
@@ -344,6 +370,26 @@ def scan_activity(activity_dir, include_private: bool = False) -> dict:
         if include_private:
             source["_students"] = students
         sources.append(source)
+
+    # 학번 없는 사진이 여러 장이면 폴더별로 한 자료로 묶는다. 학생 연결은 마스킹 확인 화면에서 한다.
+    photo_groups: dict[Path, list[Path]] = defaultdict(list)
+    for path in documents:
+        if path.suffix.lower() in IMAGE_SUFFIXES and _document_roles(path) == ["answer"]:
+            photo_groups[path.parent].append(path)
+    for folder, members in photo_groups.items():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda p: _natural_key(p.name))
+        documents = [path for path in documents if path not in set(members)]
+        rels = [_safe_rel(path, root) for path in members]
+        folder_name = _safe_rel(folder, root)
+        sources.append({
+            "source_id": _source_id("document", rels), "kind": "document",
+            "display_name": f"{'현재 폴더' if folder_name in ('', '.') else folder_name} · 사진 {len(rels)}장",
+            "relative_paths": rels, "class_label": infer_class_label(folder_name) or "",
+            "suggested_roles": ["answer"], "student_count": None, "file_count": len(rels),
+            "warnings": ["사진 이름에 학번이 없어 순서대로 학생에게 나눕니다. 마스킹 확인 화면에서 맞춰 주세요."],
+        })
 
     for path in documents:
         relative = _safe_rel(path, root)
@@ -1057,6 +1103,49 @@ def _extract_text_from_file(path: Path) -> str:
     return text
 
 
+def _read_transcript_sheet(path: Path, sheet: str | None) -> list[dict] | None:
+    """answer-reader(찬찬)가 내려받은 '한눈에 보기' 시트를 읽는다. 그 모양이 아니면 None.
+
+    항목별 칸은 '■ 항목 이름' 머리를 붙여 본문 앞에 잇고, 비고는 판독주의로 옮긴다.
+    """
+    for name, rows in pseudonymize._sheets_from_xlsx(path):
+        if sheet and name != sheet:
+            continue
+        for index, row in enumerate(rows[:5]):
+            header = [pseudonymize._normalize_header(c) for c in row]
+            if header[:2] != ["학번", "이름"] or not {"본문", "본문글자수", "비고"} <= set(header):
+                continue
+            body, note = header.index("본문"), header.index("비고")
+            out = []
+            for cells in rows[index + 1:]:
+                cells = list(cells) + [""] * (len(header) - len(cells))
+                sid = normalize_student_id(cells[0])
+                if not sid:
+                    continue
+                parts = [f"■ {row[c]}\n{cells[c]}" for c in range(2, body) if str(cells[c] or "").strip()]
+                if str(cells[body] or "").strip():
+                    parts.append(("■ 본문\n" if parts else "") + str(cells[body]))
+                out.append({"학번": sid, "본문": "\n\n".join(parts),
+                            "비고": [n.strip() for n in str(cells[note] or "").split(",") if n.strip()]})
+            return out
+    return None
+
+
+UNREAD_RE = re.compile(r"\[(?:\?|판독\s*불가)\]")
+
+
+def _reading_notes(body: str, notes) -> list[str]:
+    """판독주의를 목록으로 맞추고, 본문에 남은 못 읽은 자리를 센다."""
+    if isinstance(notes, str):
+        notes = [notes]
+    out = [str(n).strip() for n in (notes or []) if str(n).strip()]
+    out = [n for n in dict.fromkeys(out) if not n.startswith("못 읽은 글자")]
+    unread = len(UNREAD_RE.findall(body))
+    if unread:
+        out.append(f"못 읽은 글자 {unread}곳")
+    return out
+
+
 def tokenize_answers_from_manifest(
     activity_dir,
     body_column: str | None = None,
@@ -1079,6 +1168,7 @@ def tokenize_answers_from_manifest(
     }
 
     extracted_by_sid: dict[str, list[str]] = defaultdict(list)
+    transcribed: dict[str, list[str]] = {}
     scan_required: list[dict] = []
     warnings_out: list[str] = []
 
@@ -1094,6 +1184,18 @@ def tokenize_answers_from_manifest(
         if kind == "table-sheet" and rel_paths:
             fpath = root / rel_paths[0]
             sheet = item.get("시트")
+            exported = None if body_column else _read_transcript_sheet(fpath, sheet)
+            if exported is not None:
+                waiting = 0
+                for row in exported:
+                    if row["본문"].strip():
+                        extracted_by_sid[row["학번"]].append(row["본문"])
+                        transcribed.setdefault(row["학번"], []).extend(row["비고"])
+                    elif "아직 안 옮김" in row["비고"]:
+                        waiting += 1
+                if waiting:
+                    warnings_out.append(f"{safe_cls}: 아직 글로 옮기지 않은 답안 {waiting}명이 있습니다.")
+                continue
             result = pseudonymize.parse_memo_xlsx(
                 fpath, sheet=sheet, column=body_column,
                 aliases=pseudonymize.ANSWER_HEADER_ALIASES,
@@ -1210,7 +1312,10 @@ def tokenize_answers_from_manifest(
             combined = "\n\n".join(parts)
             masked, warns = pseudonymize.pseudonymize_text(combined, roster, mapping, owner_id=sid)
             name_warnings += len(warns)
-            out_items.append({"토큰": token, "본문": masked})
+            entry = {"토큰": token, "본문": masked}
+            if sid in transcribed:
+                entry.update({"신뢰도": "자동전사", "판독주의": _reading_notes(masked, transcribed[sid])})
+            out_items.append(entry)
 
         leak_count = sum(
             1
@@ -1487,14 +1592,20 @@ def _render_pdf_to_pngs(pdf_path: Path, out_dir: Path, dpi: int = 150, max_pages
         mat = pymupdf.Matrix(zoom, zoom)
         limit = len(doc) if max_pages is None else min(len(doc), max_pages)
         existing = [out_dir / f"page_{i + 1:04d}.png" for i in range(limit)]
-        if all(p.is_file() for p in existing):
+        info = pdf_path.stat()
+        stamp = f"{pdf_path.name}|{info.st_size}|{info.st_mtime_ns}|{dpi}"
+        stamp_path = out_dir / ".render"
+        if (all(p.is_file() for p in existing) and stamp_path.is_file()
+                and stamp_path.read_text(encoding="utf-8") == stamp):
             return existing
+        stamp_path.unlink(missing_ok=True)
         for idx in range(limit):
             pix = doc[idx].get_pixmap(matrix=mat, alpha=False)
             out_file = out_dir / f"page_{idx + 1:04d}.png"
             with mask_images._open_private_bytes(out_file) as f:
                 f.write(pix.tobytes("png"))
             rendered.append(out_file)
+        stamp_path.write_text(stamp, encoding="utf-8")
     finally:
         doc.close()
     return rendered
@@ -1644,7 +1755,7 @@ def mask_pages_from_manifest(
         raw_pages: list[Path] = []
         for p_idx, pdf_p in enumerate(pdf_paths, start=1):
             raw_pages.extend(_render_pdf_to_pngs(pdf_p, raw_root / safe_cls / f"pdf_{p_idx:02d}", dpi=dpi))
-        raw_pages.extend(sorted(img_paths, key=lambda p: p.name.casefold()))
+        raw_pages.extend(sorted(img_paths, key=lambda p: _natural_key(p.name)))
 
         students = [
             s for s in class_students.get(raw_cls, [])
@@ -1724,6 +1835,8 @@ def mask_pages_from_manifest(
             + "</tbody></table></body></html>"
         )
         _write_private_text(verify_html, verify_html_path)
+        # 마스킹 화면에서 만든 예전 쪽 목록이 남으면 없는 쪽을 빠졌다고 알리게 된다.
+        (work / MASK_SUMMARY_NAME).unlink(missing_ok=True)
 
     return {
         "결과": class_results,
@@ -1732,300 +1845,138 @@ def mask_pages_from_manifest(
     }
 
 
-def _mask_bytes(src: Path, boxes: list[tuple[float, float, float, float]], thumb_width: int = 0) -> bytes:
-    import io
-    from PIL import Image, ImageDraw, ImageOps
+FORM_FILE_NAME = "답안지양식.json"
+MASK_SUMMARY_NAME = "마스킹요약(AI용).json"
+NAME_PAD = 0.006  # 획이 칸 밖으로 조금 나와도 덮이게
+DEFAULT_NAME_BOX = [0.0, 0.0, 1.0, 0.14]
 
-    img = Image.open(src).convert("RGB")
-    img = ImageOps.exif_transpose(img)
+
+def _normalize_form(raw) -> dict:
+    """답안지 양식을 검사한다. 칸은 모두 0~1 비율 좌표다.
+
+    {"첫쪽": {"답안": [[l,t,r,b], ...], "이름": [...]}, "다음쪽": 같은 모양 또는 None}
+    답안 칸이 있으면 그 칸만 잘라 보내고, 없으면 쪽 전체에서 이름 칸을 가린다.
+    """
+    def side(value) -> dict:
+        if not isinstance(value, dict):
+            raise ValueError("답안지 양식을 읽지 못했습니다.")
+        out = {key: [list(_parse_box(",".join(str(v) for v in box))) for box in value.get(key) or []]
+               for key in ("답안", "이름")}
+        if not out["답안"] and not out["이름"]:
+            raise ValueError("답안 칸이나 이름 칸을 하나 이상 그려 주세요.")
+        return out
+
+    if not isinstance(raw, dict):
+        raise ValueError("답안지 양식을 읽지 못했습니다.")
+    return {"첫쪽": side(raw.get("첫쪽")), "다음쪽": side(raw["다음쪽"]) if raw.get("다음쪽") else None}
+
+
+def _form_side(form: dict, page_number: int) -> dict:
+    return form["첫쪽"] if page_number <= 1 or not form.get("다음쪽") else form["다음쪽"]
+
+
+def _open_page(src: Path, rotate: int = 0):
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+    return img.rotate(-(int(rotate) % 360), expand=True) if int(rotate) % 360 else img
+
+
+def _compose_page(src: Path, side: dict, rotate: int = 0):
+    """이름 칸을 검게 덮은 뒤 답안 칸만 읽는 순서대로 위아래로 잇는다."""
+    from PIL import Image, ImageDraw
+
+    img = _open_page(src, rotate)
     draw = ImageDraw.Draw(img)
-    for box in boxes:
-        draw.rectangle(mask_images._abs_box(img.size, box), fill=(0, 0, 0))
-    if thumb_width and img.width > thumb_width:
-        ratio = thumb_width / img.width
-        img = img.resize((thumb_width, max(1, int(img.height * ratio))))
+    for l, t, r, b in side["이름"]:
+        padded = (max(0.0, l - NAME_PAD), max(0.0, t - NAME_PAD), min(1.0, r + NAME_PAD), min(1.0, b + NAME_PAD))
+        draw.rectangle(mask_images._abs_box(img.size, padded), fill=(0, 0, 0))
+    if not side["답안"]:
+        return img
+    parts = [img.crop(mask_images._abs_box(img.size, box)) for box in side["답안"]]
+    if len(parts) == 1:
+        return parts[0]
+    gap = 32
+    canvas = Image.new("RGB", (max(p.width for p in parts), sum(p.height for p in parts) + gap * (len(parts) - 1)),
+                       (255, 255, 255))
+    top = 0
+    for part in parts:
+        canvas.paste(part, (0, top))
+        top += part.height + gap
+    return canvas
+
+
+def _identity_crop(src: Path, side: dict, rotate: int = 0):
+    """교사가 누구 답안인지 대조할 이름 칸(로컬 전용). 이름 칸이 없으면 쪽 위쪽을 보여 준다."""
+    img = _open_page(src, rotate)
+    l, t, r, b = (side["이름"] or [DEFAULT_NAME_BOX])[0]
+    pad = 0.015
+    return img.crop(mask_images._abs_box(
+        img.size, (max(0.0, l - pad), max(0.0, t - pad), min(1.0, r + pad), min(1.0, b + pad))))
+
+
+def _png_bytes(img, width: int = 0) -> bytes:
+    import io
+
+    if width and img.width > width:
+        img = img.resize((width, max(1, round(img.height * width / img.width))))
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
 
 
-def _crop_bytes(src: Path, box: tuple[float, float, float, float]) -> bytes:
-    import io
-    from PIL import Image, ImageOps
-
-    img = Image.open(src).convert("RGB")
-    img = ImageOps.exif_transpose(img)
-    # 크롭 주변에 약간의 여백을 두어 학번·이름이 잘리지 않게 보여 준다(로컬 전용).
-    l, t, r, b = box
-    pad_x = 0.015
-    pad_y = 0.015
-    padded = (max(0.0, l - pad_x), max(0.0, t - pad_y), min(1.0, r + pad_x), min(1.0, b + pad_y))
-    cropped = img.crop(mask_images._abs_box(img.size, padded))
-    buf = io.BytesIO()
-    cropped.save(buf, format="PNG")
-    return buf.getvalue()
+def _save_private_png(img, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with mask_images._open_private_bytes(path) as f:
+        img.save(f, format="PNG")
 
 
-def _build_mask_ui_html(token: str, default_boxes: list[str], pages_per_student: int) -> str:
-    boxes_str = "; ".join(default_boxes) if default_boxes else "0.0,0.0,1.0,0.14"
-    return f"""<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<title>스캔 답안 마스킹·학생 연결 확인 (로컬 전용)</title>
-<style>
-  body {{ font-family: "Malgun Gothic", sans-serif; margin: 0; background: #f4f6f9; color: #1a1f24; }}
-  header {{ background: #1e293b; color: #fff; padding: 16px 24px; position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }}
-  header h1 {{ margin: 0; font-size: 18px; }}
-  .controls {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }}
-  input.box-in {{ width: 280px; padding: 6px 10px; border-radius: 6px; border: 1px solid #94a3b8; font-family: monospace; }}
-  button {{ padding: 8px 14px; border-radius: 6px; border: none; cursor: pointer; font-weight: 700; font-size: 14px; }}
-  button.primary {{ background: #2563eb; color: #fff; }}
-  button.primary:disabled {{ background: #94a3b8; cursor: not-allowed; }}
-  button.secondary {{ background: #e2e8f0; color: #1e293b; }}
-  main {{ max-width: 1280px; margin: 20px auto; padding: 0 20px 60px; }}
-  .notice {{ background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 12px 16px; margin-bottom: 18px; font-size: 14px; line-height: 1.5; }}
-  .cls-card {{ background: #fff; border: 1px solid #dce1e8; border-radius: 10px; padding: 18px; margin-bottom: 24px; }}
-  .cls-head {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }}
-  .badge {{ padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }}
-  .badge.ok {{ background: #dcfce7; color: #166534; }}
-  .badge.warn {{ background: #fee2e2; color: #991b1b; }}
-  .roster-grid {{ display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 14px; }}
-  .stu-chip {{ display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 6px; background: #fff; border: 1px solid #cbd5e1; font-size: 13px; cursor: pointer; }}
-  .stu-chip.off {{ background: #f1f5f9; color: #94a3b8; text-decoration: line-through; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
-  th, td {{ border: 1px solid #e2e8f0; padding: 8px; vertical-align: middle; }}
-  th {{ background: #f8fafc; text-align: left; }}
-  img.crop {{ max-width: 320px; max-height: 90px; border: 1px solid #94a3b8; display: block; }}
-  img.thumb {{ max-width: 240px; max-height: 170px; border: 1px solid #94a3b8; display: block; cursor: zoom-in; }}
-  select.stu-sel {{ padding: 6px; font-size: 13px; min-width: 150px; }}
-  .modal {{ position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; align-items: center; justify-content: center; z-index: 99; padding: 20px; }}
-  .modal.open {{ display: flex; }}
-  .modal img {{ max-width: 95vw; max-height: 92vh; background: #fff; }}
-  #status-msg {{ font-weight: 700; font-size: 14px; }}
-</style>
-</head>
-<body>
-<header>
-  <h1>스캔 답안 마스킹 · 학생 연결 확인 (로컬 전용)</h1>
-  <div class="controls">
-    <label style="font-size:13px">가림 좌표(<code>;</code>로 복수 가능):</label>
-    <input id="box-input" class="box-in" value="{html_mod.escape(boxes_str)}">
-    <button class="secondary" id="apply-box">좌표 다시 적용</button>
-    <button class="primary" id="commit-btn" disabled>마스킹 확정 및 저장</button>
-    <button class="secondary" id="cancel-btn">취소</button>
-  </div>
-</header>
-<main>
-  <div class="notice">
-    <strong>사용 방법 (채팅창에 이름·학번을 적을 필요가 없습니다):</strong><br>
-    1. 아래 반별 명단에서 <b>미제출 학생만 체크 해제</b>하면, 남은 학생이 쪽 순서대로 자동 배정됩니다.<br>
-    2. 표에서 <b>왼쪽 인적사항 크롭</b>과 <b>가운데 배정 학생</b>이 일치하는지 확인하세요(순서가 바뀐 쪽은 드롭다운으로 바로 수정 가능).<br>
-    3. <b>오른쪽 마스킹 사본</b>(클릭 시 확대)에 이름·학번이 전혀 남지 않았는지 확인한 뒤 <b>[마스킹 확정 및 저장]</b>을 누르세요.
-  </div>
-  <div id="status-msg">불러오는 중...</div>
-  <div id="classes-root"></div>
-</main>
-<div class="modal" id="zoom-modal"><img id="zoom-img" src=""></div>
-<script>
-const TOKEN = {json.dumps(token)};
-const PAGES_PER_STUDENT = {int(pages_per_student)};
-let DATA = null;
-let boxRev = 1;
-const state = {{}}; // cls -> {{ checked: Set(sid), pageAssign: [sid, ...] }}
+def _shared_forms_path() -> Path:
+    """여러 활동이 함께 쓰는 양식 보관함. 칸 좌표와 교사가 붙인 이름만 담는다."""
+    base = os.environ.get("SETEUK_HOME")
+    return (Path(base) if base else Path.home() / ".seteuk-harness") / FORM_FILE_NAME
 
-function currentBoxesParam() {{
-  return encodeURIComponent(document.getElementById('box-input').value.trim());
-}}
 
-function autoAssign(cls) {{
-  const info = DATA.classes.find(c => c.class_label === cls);
-  const st = state[cls];
-  const active = info.students.filter(s => st.checked.has(s.sid));
-  st.pageAssign = [];
-  for (let i = 0; i < info.page_count; i++) {{
-    const sIdx = Math.floor(i / PAGES_PER_STUDENT);
-    st.pageAssign.push(active[sIdx] ? active[sIdx].sid : "");
-  }}
-}}
+def _load_shared_forms() -> dict[str, dict]:
+    try:
+        stored = json.loads(_shared_forms_path().read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    forms = {}
+    for name, form in (stored.items() if isinstance(stored, dict) else []):
+        try:
+            forms[str(name)] = _normalize_form(form)
+        except (ValueError, TypeError):
+            continue
+    return forms
 
-function updateValidation() {{
-  let allOk = true;
-  for (const info of DATA.classes) {{
-    const cls = info.class_label;
-    const st = state[cls];
-    const badge = document.getElementById('badge-' + cls);
-    const activeCount = st.checked.size;
-    const expectedPages = activeCount * PAGES_PER_STUDENT;
-    const assigned = st.pageAssign;
-    const counts = {{}};
-    let missingAny = false;
-    for (const sid of assigned) {{
-      if (!sid) missingAny = true;
-      else counts[sid] = (counts[sid] || 0) + 1;
-    }}
-    const dupBad = Object.values(counts).some(v => v > PAGES_PER_STUDENT);
-    const ok = !missingAny && !dupBad && expectedPages === info.page_count;
-    if (ok) {{
-      badge.className = 'badge ok';
-      badge.textContent = `일치: 제출 ${{activeCount}}명 × ${{PAGES_PER_STUDENT}}쪽 = ${{info.page_count}}쪽 (미제출 ${{info.students.length - activeCount}}명)`;
-    }} else {{
-      allOk = false;
-      badge.className = 'badge warn';
-      const diff = info.page_count - expectedPages;
-      badge.textContent = `확인 필요: 체크된 학생 ${{activeCount}}명(예상 ${{expectedPages}}쪽) vs 실제 PDF ${{info.page_count}}쪽 (차이 ${{diff >= 0 ? '+' : ''}}${{diff}})`;
-    }}
-  }}
-  document.getElementById('commit-btn').disabled = !allOk;
-}}
 
-function renderClassTable(info) {{
-  const cls = info.class_label;
-  const st = state[cls];
-  const tbody = document.getElementById('tbody-' + cls);
-  const bParam = currentBoxesParam();
-  tbody.innerHTML = '';
-  for (let i = 0; i < info.page_count; i++) {{
-    const tr = document.createElement('tr');
-    const curSid = st.pageAssign[i] || '';
-    const opts = ['<option value="">-- 미지정 --</option>'].concat(
-      info.students.map(s => `<option value="${{s.sid}}" ${{s.sid === curSid ? 'selected' : ''}}>${{s.sid}} ${{s.name}}</option>`)
-    ).join('');
-    const cropUrl = `/api/crop?token=${{TOKEN}}&cls=${{encodeURIComponent(cls)}}&idx=${{i}}&boxes=${{bParam}}&r=${{boxRev}}`;
-    const maskUrl = `/api/masked?token=${{TOKEN}}&cls=${{encodeURIComponent(cls)}}&idx=${{i}}&boxes=${{bParam}}&w=480&r=${{boxRev}}`;
-    const fullUrl = `/api/masked?token=${{TOKEN}}&cls=${{encodeURIComponent(cls)}}&idx=${{i}}&boxes=${{bParam}}&w=0&r=${{boxRev}}`;
-    tr.innerHTML = `
-      <td><strong>${{i + 1}}쪽</strong></td>
-      <td><img class="crop" src="${{cropUrl}}" alt="크롭"></td>
-      <td><select class="stu-sel" data-cls="${{cls}}" data-idx="${{i}}">${{opts}}</select></td>
-      <td><img class="thumb" src="${{maskUrl}}" data-full="${{fullUrl}}" alt="마스킹 사본"></td>
-    `;
-    tbody.appendChild(tr);
-  }}
-  tbody.querySelectorAll('select.stu-sel').forEach(sel => {{
-    sel.addEventListener('change', e => {{
-      const c = e.target.dataset.cls;
-      const idx = Number(e.target.dataset.idx);
-      state[c].pageAssign[idx] = e.target.value;
-      updateValidation();
-    }});
-  }});
-  tbody.querySelectorAll('img.thumb').forEach(img => {{
-    img.addEventListener('click', () => {{
-      document.getElementById('zoom-img').src = img.dataset.full;
-      document.getElementById('zoom-modal').classList.add('open');
-    }});
-  }});
-}}
+def _save_shared_form(name, form) -> dict[str, dict]:
+    name = str(name or "").strip()[:40]
+    if not name:
+        raise ValueError("양식 이름을 적어 주세요.")
+    forms = _load_shared_forms()
+    forms[name] = _normalize_form(form)
+    path = _shared_forms_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_json(path, forms)
+    return forms
 
-function renderAll() {{
-  const root = document.getElementById('classes-root');
-  root.innerHTML = '';
-  for (const info of DATA.classes) {{
-    const cls = info.class_label;
-    const st = state[cls];
-    const sec = document.createElement('section');
-    sec.className = 'cls-card';
-    sec.innerHTML = `
-      <div class="cls-head">
-        <h2 style="margin:0">${{cls}} (명단 ${{info.students.length}}명 / 스캔 ${{info.page_count}}쪽)</h2>
-        <span class="badge warn" id="badge-${{cls}}"></span>
-      </div>
-      <div class="roster-grid" id="roster-${{cls}}"></div>
-      <table>
-        <thead><tr><th style="width:64px">쪽</th><th style="width:340px">인적사항 크롭 (학생 확인용)</th><th style="width:180px">배정된 학생</th><th>AI 전달용 마스킹 사본 (클릭 확대)</th></tr></thead>
-        <tbody id="tbody-${{cls}}"></tbody>
-      </table>
-    `;
-    root.appendChild(sec);
-    const grid = sec.querySelector('#roster-' + cls);
-    for (const s of info.students) {{
-      const lbl = document.createElement('label');
-      lbl.className = 'stu-chip' + (st.checked.has(s.sid) ? '' : ' off');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = st.checked.has(s.sid);
-      cb.addEventListener('change', () => {{
-        if (cb.checked) st.checked.add(s.sid); else st.checked.delete(s.sid);
-        lbl.className = 'stu-chip' + (cb.checked ? '' : ' off');
-        autoAssign(cls);
-        renderClassTable(info);
-        updateValidation();
-      }});
-      lbl.appendChild(cb);
-      lbl.appendChild(document.createTextNode(`${{s.sid}} ${{s.name}}`));
-      grid.appendChild(lbl);
-    }}
-    renderClassTable(info);
-  }}
-  updateValidation();
-}}
 
-document.getElementById('zoom-modal').addEventListener('click', () => {{
-  document.getElementById('zoom-modal').classList.remove('open');
-}});
-document.getElementById('apply-box').addEventListener('click', () => {{
-  boxRev += 1;
-  for (const info of DATA.classes) renderClassTable(info);
-}});
-document.getElementById('cancel-btn').addEventListener('click', async () => {{
-  await fetch('/api/cancel', {{ method: 'POST', headers: {{ 'X-Seteuk-Token': TOKEN }} }});
-  document.getElementById('status-msg').textContent = '취소했습니다. 이 창을 닫아도 됩니다.';
-}});
-document.getElementById('commit-btn').addEventListener('click', async () => {{
-  const btn = document.getElementById('commit-btn');
-  btn.disabled = true;
-  document.getElementById('status-msg').textContent = '마스킹 사본 저장 및 토큰 발급 중...';
-  const boxes = document.getElementById('box-input').value.split(';').map(s => s.trim()).filter(Boolean);
-  const assignments = [];
-  for (const info of DATA.classes) {{
-    const cls = info.class_label;
-    state[cls].pageAssign.forEach((sid, idx) => {{
-      assignments.push({{ class_label: cls, page_index: idx, student_id: sid }});
-    }});
-  }}
-  const res = await fetch('/api/commit', {{
-    method: 'POST',
-    headers: {{ 'Content-Type': 'application/json', 'X-Seteuk-Token': TOKEN }},
-    body: JSON.stringify({{ boxes, assignments }})
-  }});
-  const body = await res.json();
-  if (body.ok) {{
-    document.getElementById('status-msg').textContent = '완료! 마스킹 사본과 토큰 매핑을 저장했습니다. 이 창을 닫고 채팅으로 돌아가세요.';
-  }} else {{
-    document.getElementById('status-msg').textContent = '오류: ' + (body.message || '저장 실패');
-    btn.disabled = false;
-  }}
-}});
-
-async function init() {{
-  const res = await fetch('/api/mask-init?token=' + TOKEN);
-  DATA = await res.json();
-  for (const info of DATA.classes) {{
-    state[info.class_label] = {{
-      checked: new Set(info.students.map(s => s.sid)),
-      pageAssign: []
-    }};
-    autoAssign(info.class_label);
-  }}
-  document.getElementById('status-msg').textContent = '';
-  renderAll();
-}}
-init();
-</script>
-</body>
-</html>"""
+def _build_mask_ui_html(token: str) -> str:
+    template = Path(__file__).resolve().parent.parent / "tools" / "답안지마스킹.html"
+    return template.read_text(encoding="utf-8").replace("__SETEUK_TOKEN__", token, 1)
 
 
 class _MaskServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, server_address, activity_dir: Path, token: str, class_pages: dict, default_boxes: list[str], pages_per_student: int):
+    def __init__(self, server_address, activity_dir: Path, token: str, class_pages: dict, form: dict | None, pages_per_student: int):
         super().__init__(server_address, _MaskHandler)
         self.activity_dir = activity_dir
         self.token = token
-        self.class_pages = class_pages  # safe_cls -> {"raw_cls": ..., "pages": [Path], "students": [{"sid","name"}]}
-        self.default_boxes = default_boxes
+        self.class_pages = class_pages  # 반 -> {"pages": [Path], "hints": [학번 또는 None], "students": [{"sid","name"}]}
+        self.form = form  # 이 활동에서 확정했거나 명령으로 받은 양식
         self.pages_per_student = pages_per_student
         self.commit_result: dict | None = None
 
@@ -2054,12 +2005,6 @@ class _MaskHandler(BaseHTTPRequestHandler):
     def _send_json(self, value: dict, status=HTTPStatus.OK):
         self._send_bytes(json.dumps(value, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", status)
 
-    def _parse_boxes_param(self, raw: str) -> list[tuple[float, float, float, float]]:
-        specs = [s.strip() for s in (raw or "").split(";") if s.strip()]
-        if not specs:
-            specs = self.server.default_boxes or ["0.0,0.0,1.0,0.14"]
-        return [_parse_box(s) for s in specs]
-
     def do_GET(self):  # noqa: N802
         if not self._authorized():
             self._send_json({"ok": False, "message": "권한이 없습니다."}, HTTPStatus.FORBIDDEN)
@@ -2068,40 +2013,41 @@ class _MaskHandler(BaseHTTPRequestHandler):
         path = unquote(parsed.path)
         qs = parse_qs(parsed.query)
         if path == "/":
-            html_str = _build_mask_ui_html(self.server.token, self.server.default_boxes, self.server.pages_per_student)
-            self._send_bytes(html_str.encode("utf-8"), "text/html; charset=utf-8")
+            self._send_bytes(_build_mask_ui_html(self.server.token).encode("utf-8"), "text/html; charset=utf-8")
             return
         if path == "/api/mask-init":
-            payload = {
+            self._send_json({
                 "classes": [
-                    {
-                        "class_label": cls,
-                        "page_count": len(info["pages"]),
-                        "students": info["students"],
-                    }
+                    {"class_label": cls, "page_count": len(info["pages"]),
+                     "hints": info["hints"], "students": info["students"]}
                     for cls, info in self.server.class_pages.items()
-                ]
-            }
-            self._send_json(payload)
+                ],
+                "form": self.server.form, "saved_forms": _load_shared_forms(),
+                "pages_per_student": self.server.pages_per_student,
+            })
             return
-        if path in {"/api/crop", "/api/masked"}:
-            cls = qs.get("cls", [""])[0]
-            idx = int(qs.get("idx", ["0"])[0])
-            info = self.server.class_pages.get(cls)
-            if not info or idx < 0 or idx >= len(info["pages"]):
+        if path in {"/api/page", "/api/crop", "/api/masked"}:
+            try:
+                info = self.server.class_pages[qs.get("cls", [""])[0]]
+                idx = int(qs.get("idx", ["0"])[0])
+                if idx < 0:
+                    raise IndexError
+                src = info["pages"][idx]
+                rotate = int(qs.get("rot", ["0"])[0])
+                width = int(qs.get("w", ["480"])[0])
+                if path == "/api/page":
+                    img = _open_page(src, rotate)
+                else:
+                    form = _normalize_form(json.loads(qs.get("form", ["null"])[0]))
+                    side = _form_side(form, int(qs.get("no", ["1"])[0]))
+                    img = (_identity_crop if path == "/api/crop" else _compose_page)(src, side, rotate)
+            except (KeyError, IndexError):
                 self._send_json({"ok": False, "message": "페이지를 찾을 수 없습니다."}, HTTPStatus.NOT_FOUND)
                 return
-            try:
-                boxes = self._parse_boxes_param(qs.get("boxes", [""])[0])
-            except ValueError as exc:
+            except (ValueError, TypeError) as exc:
                 self._send_json({"ok": False, "message": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
-            src = info["pages"][idx]
-            if path == "/api/crop":
-                self._send_bytes(_crop_bytes(src, boxes[0]), "image/png")
-            else:
-                w = int(qs.get("w", ["480"])[0])
-                self._send_bytes(_mask_bytes(src, boxes, thumb_width=w), "image/png")
+            self._send_bytes(_png_bytes(img, width), "image/png")
             return
         self._send_json({"ok": False, "message": "찾을 수 없습니다."}, HTTPStatus.NOT_FOUND)
 
@@ -2114,17 +2060,18 @@ class _MaskHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
-        if parsed.path != "/api/commit":
+        if parsed.path not in {"/api/commit", "/api/form"}:
             self._send_json({"ok": False, "message": "찾을 수 없습니다."}, HTTPStatus.NOT_FOUND)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            boxes = [_parse_box(s) for s in payload.get("boxes") or []]
-            if not boxes:
-                raise ValueError("마스킹 좌표를 하나 이상 입력해 주세요.")
-            assignments = payload.get("assignments") or []
-            result = _commit_mask_assignments(self.server.activity_dir, self.server.class_pages, boxes, assignments)
+            if parsed.path == "/api/form":
+                self._send_json({"ok": True, "saved_forms": _save_shared_form(payload.get("name"), payload.get("form"))})
+                return
+            result = _commit_mask_assignments(
+                self.server.activity_dir, self.server.class_pages,
+                _normalize_form(payload.get("form")), payload.get("assignments") or [])
             self.server.commit_result = result
             self._send_json({"ok": True, "summary": result})
             timer = threading.Timer(1.0, self.server.shutdown)
@@ -2134,12 +2081,39 @@ class _MaskHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "message": str(exc)}, HTTPStatus.BAD_REQUEST)
 
 
-def _commit_mask_assignments(
-    root: Path,
-    class_pages: dict,
-    boxes: list[tuple[float, float, float, float]],
-    assignments: list[dict],
-) -> dict:
+def _check_page_assignments(class_pages: dict, assignments: list[dict]) -> list[dict]:
+    """모든 쪽이 정확히 한 번, 그 반 학생이나 '제외'로 정해졌는지 확인하고 쪽 순서로 돌려준다."""
+    seen: dict[tuple[str, int], dict] = {}
+    for item in assignments:
+        cls, idx = item.get("class_label"), int(item.get("page_index", -1))
+        if cls not in class_pages or not 0 <= idx < len(class_pages[cls]["pages"]):
+            raise ValueError("화면과 자료가 맞지 않습니다. 화면을 새로 고쳐 주세요.")
+        if (cls, idx) in seen:
+            raise ValueError(f"{cls} {idx + 1}쪽이 두 번 배정되었습니다.")
+        if not item.get("exclude"):
+            sid = normalize_student_id(item.get("student_id"))
+            if sid not in {s["sid"] for s in class_pages[cls]["students"]}:
+                raise ValueError(f"{cls} {idx + 1}쪽의 학생을 정하거나 제외로 표시해 주세요.")
+        seen[(cls, idx)] = item
+    for cls, info in class_pages.items():
+        left = [i + 1 for i in range(len(info["pages"])) if (cls, i) not in seen]
+        if left:
+            raise ValueError(f"{cls} {left[0]}쪽의 학생을 정하거나 제외로 표시해 주세요.")
+    return [seen[key] for cls in class_pages for key in sorted(k for k in seen if k[0] == cls)]
+
+
+def _clear_old_copies(folder: Path) -> None:
+    """앞선 확정에서 만든 사본만 지운다. 배정을 바꾼 뒤 옛 사본이 남의 토큰으로 남지 않게 한다."""
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if re.fullmatch(r"S-[0-9A-F]{4,}_p\d{2,}(?:_crop)?\.png", path.name):
+                path.unlink()
+
+
+def _commit_mask_assignments(root: Path, class_pages: dict, form: dict, assignments: list[dict]) -> dict:
+    assignments = _check_page_assignments(class_pages, assignments)
+    excluded = sum(1 for a in assignments if a.get("exclude"))
+    assignments = [a for a in assignments if not a.get("exclude")]
     work = _work_dir(root)
     out_dir = root / OUTPUT_DIR_NAME
     roster = pseudonymize._read_json(work / "명렬.json")
@@ -2171,6 +2145,8 @@ def _commit_mask_assignments(
 
     for cls, info in class_pages.items():
         class_counts[cls] = {"대상학생수": len(info["students"]), "마스킹페이지수": 0, "제출학생수": 0}
+        _clear_old_copies(masked_root / cls)
+        _clear_old_copies(crop_root / cls)
 
     submitted_per_class: dict[str, set[str]] = defaultdict(set)
     for item in assignments:
@@ -2188,9 +2164,9 @@ def _commit_mask_assignments(
         src_img = info["pages"][idx]
         dst_img = masked_root / cls / f"{tok}_p{p_num:02d}.png"
         crop_img = crop_root / cls / f"{tok}_p{p_num:02d}_crop.png"
-        _apply_multi_mask(src_img, dst_img, boxes)
-        crop_img.parent.mkdir(parents=True, exist_ok=True)
-        mask_images.crop_region(src_img, crop_img, boxes[0])
+        side, rotate = _form_side(form, p_num), int(item.get("rotate") or 0)
+        _save_private_png(_compose_page(src_img, side, rotate), dst_img)
+        _save_private_png(_identity_crop(src_img, side, rotate), crop_img)
 
         submitted_per_class[cls].add(sid)
         class_counts[cls]["마스킹페이지수"] += 1
@@ -2228,21 +2204,23 @@ def _commit_mask_assignments(
 
     summary = {
         "확정완료": True,
-        "마스킹좌표": [",".join(f"{v:.3f}" for v in b) for b in boxes],
+        "보내는범위": "답안 칸만" if form["첫쪽"]["답안"] else "이름 칸만 가린 쪽 전체",
+        "제외한쪽수": excluded,
         "반별현황": class_counts,
         "총제출학생수": len(submitted_sids),
         "총마스킹파일수": len(safe_files),
         "마스킹파일목록": safe_files,
     }
-    _atomic_json(work / "마스킹요약(AI용).json", summary)
+    _atomic_json(work / MASK_SUMMARY_NAME, summary)
+    _atomic_json(work / FORM_FILE_NAME, form)
     return summary
 
 
 def serve_mask_ui(
     activity_dir,
     mask_boxes: list[str] | None = None,
-    pages_per_student: int = 1,
-    dpi: int = 150,
+    pages_per_student: int = 0,
+    dpi: int = 200,
     open_browser: bool = True,
     port: int = 0,
 ) -> int:
@@ -2268,24 +2246,42 @@ def serve_mask_ui(
         if not pdf_paths and not img_paths:
             continue
         pages: list[Path] = []
-        for p_idx, pdf_p in enumerate(pdf_paths, start=1):
-            pages.extend(_render_pdf_to_pngs(pdf_p, raw_root / safe_cls / f"pdf_{p_idx:02d}", dpi=dpi))
-        pages.extend(sorted(img_paths, key=lambda p: p.name.casefold()))
+        owner = {str(root / s["출처"]): normalize_student_id(s.get("학번"))
+                 for s in item.get("학생") or [] if s.get("출처")}
+        hints: list[str | None] = []
+        # 한 반의 답안이 여러 자료로 나뉠 수 있으므로 자료마다 다른 폴더에 그리고 쪽을 이어 붙인다.
+        for p_idx, pdf_p in enumerate(sorted(pdf_paths, key=lambda p: _natural_key(p.name)), start=1):
+            rendered = _render_pdf_to_pngs(pdf_p, raw_root / safe_cls / f"src_{idx:02d}_pdf_{p_idx:02d}", dpi=dpi)
+            pages.extend(rendered)
+            hints.extend([owner.get(str(pdf_p))] * len(rendered))
+        pages.extend(sorted(img_paths, key=lambda p: _natural_key(p.name)))
         students = [
             {"sid": normalize_student_id(s.get("학번")), "name": str(s.get("이름") or "")}
             for s in class_students.get(raw_cls, [])
             if normalize_student_id(s.get("학번"))
         ]
-        class_pages[safe_cls] = {"raw_cls": raw_cls, "pages": pages, "students": students}
+        hints.extend(owner.get(str(p)) for p in pages[len(hints):])
+        known = {s["sid"] for s in students}
+        info = class_pages.setdefault(safe_cls, {"pages": [], "hints": [], "students": students})
+        info["pages"].extend(pages)
+        info["hints"].extend(h if h in known else None for h in hints)
 
     if not class_pages:
         print("스캔 PDF/이미지 답안 자료가 없습니다.")
         return 1
 
     token = "seteuk-" + secrets.token_urlsafe(24)  # 훅이 AI 접속을 알아보는 접두어
-    server = _MaskServer(("127.0.0.1", int(port)), root, token, class_pages, mask_boxes or [], pages_per_student)
+    form = None
+    if mask_boxes:
+        form = _normalize_form({"첫쪽": {"이름": [_parse_box(b) for b in mask_boxes]}})
+    elif (work / FORM_FILE_NAME).is_file():
+        try:
+            form = _normalize_form(json.loads((work / FORM_FILE_NAME).read_text(encoding="utf-8-sig")))
+        except (OSError, ValueError):
+            form = None
+    server = _MaskServer(("127.0.0.1", int(port)), root, token, class_pages, form, pages_per_student)
     url = f"http://127.0.0.1:{server.server_port}/?token={token}"
-    print(f"스캔 마스킹·학생 연결 확인실을 열었습니다: {url}")
+    print(f"개인정보 마스킹 화면을 열었습니다: {url}")
     print("화면에서 [마스킹 확정 및 저장] 또는 [취소]를 누르면 이 실행은 자동으로 끝납니다.")
     if open_browser:
         webbrowser.open(url)
@@ -2320,6 +2316,44 @@ def _score_bands(work: Path) -> list[tuple[float, str]]:
     return sorted(((v, k) for k, v in bands.items()), reverse=True)
 
 
+def _join_transcribed_pages(items: list[dict], expected: set[int]) -> dict:
+    """한 학생의 쪽별 전사를 쪽 순서대로 잇는다. 빠진 쪽과 어긋난 중복은 숨기지 않는다."""
+    pages: dict[int, dict] = {}
+    unnumbered: list[dict] = []
+    for item in items:
+        number = item.get("쪽")
+        if number is None:
+            found = re.search(r"_p(\d+)", str(item.get("파일") or ""))
+            number = found.group(1) if found else None
+        if number is None:
+            unnumbered.append(item)
+            continue
+        number = int(number)
+        if number in pages and str(pages[number].get("본문") or "").strip() != str(item.get("본문") or "").strip():
+            raise ValueError(f"{item['토큰']} {number}쪽의 전사가 두 개이고 내용이 다릅니다. 하나만 남기고 다시 실행하세요.")
+        pages[number] = item
+    if unnumbered and (pages or len(unnumbered) > 1):
+        raise ValueError(f"{items[0]['토큰']}의 전사가 여러 개인데 쪽 번호가 없습니다. 각 항목에 '쪽'을 적어 주세요.")
+
+    ordered = [pages[n] for n in sorted(pages)] or unnumbered
+    missing = sorted(expected - set(pages)) if pages else []
+    body, notes = "", []
+    for item in ordered:
+        text = str(item.get("본문") or "").strip()
+        starts_new = text.startswith(("¶", "■"))
+        text = re.sub(r"^¶\s*", "", text)
+        if text:
+            body += (("\n\n" if starts_new else "\n") if body else "") + text
+        note = item.get("판독주의") or []
+        notes += [note] if isinstance(note, str) else list(note)
+    notes += [f"{n}쪽 전사 없음" for n in missing]
+    if not pages and len(expected) > 1:
+        notes.append(f"{len(expected)}쪽 답안인데 전사에 쪽 구분이 없음")
+    trust = [str(item["신뢰도"]) for item in ordered if item.get("신뢰도")]
+    return {"본문": body, "판독주의": notes, "빠진쪽": missing,
+            "신뢰도": next((t for t in trust if t == "낮음"), trust[0] if trust else "자동전사")}
+
+
 def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
     """전사된 토큰본 JSON들을 로컬에서 명렬·매핑과 대사해 잔여 실명·학번을 마스킹하고 점수·수준을 결합한다.
 
@@ -2340,24 +2374,39 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
             if it.get("토큰"):
                 scores_by_tok[it["토큰"]] = it
 
-    raw_by_tok: dict[str, dict] = {}
+    expected_pages: dict[str, set[int]] = defaultdict(set)
+    summary_path = work / MASK_SUMMARY_NAME
+    if summary_path.is_file():
+        for page in pseudonymize._read_json(summary_path).get("마스킹파일목록", []):
+            expected_pages[page["토큰"]].add(int(page["쪽"]))
+
+    raw_by_tok: dict[str, list[dict]] = defaultdict(list)
     for inp in inputs:
-        data = pseudonymize._read_json(inp)
-        for it in data.get("items", []):
-            tok = it.get("토큰")
-            if tok:
-                raw_by_tok[tok] = dict(it)
+        for it in pseudonymize._read_json(inp).get("items", []):
+            if it.get("토큰"):
+                raw_by_tok[it["토큰"]].append(it)
+    unknown_tokens = len(set(raw_by_tok) - set(rev_map))
+
+    out_path = work / "토큰본.json"
+    # 타자 답안처럼 이미 토큰화된 다른 학생은 그대로 둔다.
+    previous = {it["토큰"]: it for it in pseudonymize._read_json(out_path).get("items", [])
+                if it.get("토큰")} if out_path.is_file() else {}
 
     # 명렬 순서대로 정렬해 반·학생 순서를 100% 보존한다.
     out_items = []
-    name_warnings = 0
+    name_warnings = merged_count = missing_pages = 0
     for s in roster.get("students", []):
         sid = normalize_student_id(s.get("학번"))
         tok = mapping.get("map", {}).get(sid)
+        if tok and tok not in raw_by_tok and tok in previous:
+            out_items.append(previous.pop(tok))
+            continue
         if not tok or tok not in raw_by_tok:
             continue
-        item = raw_by_tok[tok]
-        body = str(item.get("본문") or "")
+        merged_count += 1
+        item = _join_transcribed_pages(raw_by_tok[tok], expected_pages.get(tok, set()))
+        missing_pages += len(item["빠진쪽"])
+        body = item["본문"]
         masked_body, warns = pseudonymize.pseudonymize_text(body, roster, mapping, owner_id=sid)
         name_warnings += len(warns)
         sc_info = scores_by_tok.get(tok, {})
@@ -2367,11 +2416,11 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
             tier = next((name for low, name in bands if score_val >= low), None)
         entry = {
             "토큰": tok,
-            "반": item.get("반") or s.get("반") or "",
+            "반": s.get("반") or "",
             "점수": score_val,
             "수준": tier,
-            "신뢰도": item.get("신뢰도", "확정"),
-            "판독주의": item.get("판독주의", []),
+            "신뢰도": item["신뢰도"],
+            "판독주의": _reading_notes(masked_body, item["판독주의"]),
             "본문": masked_body,
         }
         for key in ("등급", "요소점수"):
@@ -2388,12 +2437,16 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
     if leak_count > 0:
         raise ValueError(f"전사 병합 중단: 학번 유출 {leak_count}건이 발견되어 저장하지 않았습니다.")
 
-    out_path = work / "토큰본.json"
     pseudonymize._write_json({"items": out_items}, out_path)
-    levels = Counter(str(it["수준"]) for it in out_items if it["수준"] is not None)
-    no_level = sum(1 for it in out_items if it["점수"] is not None and it["수준"] is None)
+    levels = Counter(str(it["수준"]) for it in out_items if it.get("수준") is not None)
+    no_level = sum(1 for it in out_items if it.get("점수") is not None and it.get("수준") is None)
     result = {
-        "병합인원": len(out_items),
+        "병합인원": merged_count,
+        "토큰본전체인원": len(out_items),
+        "전사없는제출자": len(set(rev_map) - {it["토큰"] for it in out_items}),
+        "빠진쪽": missing_pages,
+        "모르는토큰": unknown_tokens,
+        "판독확인필요인원": sum(1 for it in out_items if it.get("판독주의")),
         "수준분포": dict(levels),
         "점수는있고수준없음": no_level,
         "예상제출인원": len(rev_map),
@@ -2461,9 +2514,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     command = sub.add_parser("serve-mask", help="로컬 브라우저에서 스캔 답안의 미제출자·학생 연결·마스킹을 눈으로 확인하고 확정한다")
     command.add_argument("--activity", required=True, help="교사가 지정한 활동 폴더")
-    command.add_argument("--mask-box", action="append", help="초기 가림 영역 비율 좌표 'left,top,right,bottom'(반복 가능)")
-    command.add_argument("--pages-per-student", type=int, default=1, help="학생당 페이지 수(기본: 1)")
-    command.add_argument("--dpi", type=int, default=150, help="PDF 렌더링 해상도(기본: 150)")
+    command.add_argument("--mask-box", action="append", help="이름 칸 초기 비율 좌표 'left,top,right,bottom'(반복 가능)")
+    command.add_argument("--pages-per-student", type=int, default=0, help="학생당 쪽 수(기본: 전체 쪽 수와 인원으로 어림)")
+    command.add_argument("--dpi", type=int, default=200, help="PDF 렌더링 해상도(기본: 200)")
     command.add_argument("--no-open", action="store_true", help="브라우저를 자동으로 열지 않는다")
     command.add_argument("--port", type=int, default=0, help="로컬 포트(기본: 빈 포트 자동 선택)")
 

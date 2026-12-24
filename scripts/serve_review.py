@@ -105,6 +105,22 @@ class _ReviewHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if parsed.path == "/api/scan":
+            # 검수 화면이 보여 줄 수 있는 그림은 이름 칸을 가린 마스킹 사본뿐이다.
+            folder = (self.server.work_dir / "마스킹사본").resolve()
+            target = (self.server.work_dir / parse_qs(parsed.query).get("path", [""])[0]).resolve()
+            if folder not in target.parents or target.suffix.lower() != ".png" or not target.is_file():
+                self._send_json({"ok": False, "message": "원본 그림을 찾을 수 없습니다."}, HTTPStatus.NOT_FOUND)
+                return
+            body = target.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if parsed.path == "/api/state":
             draft_state = None
             if self.server.state_path.is_file():

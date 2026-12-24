@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>세특 작업 도구 — seteuk-harness</title>
+<title>세특 작업 도구 · seteuk-harness</title>
 <style>
   /* ══════════════════ 디자인 토큰 (설계브리프 §3, hex 값 그대로) ══════════════════ */
   :root {
@@ -388,7 +388,7 @@
 
 <header class="topbar">
   <h1>세특 작업 도구</h1>
-  <output id="status" aria-live="polite">이 화면에서 저장한 것 없음</output>
+  <output id="status" aria-live="polite">이 화면에서 저장한 내역 없음</output>
 </header>
 
 <div class="shell">
@@ -398,7 +398,7 @@
       <li><a href="#sec-roster" data-toc="sec-roster">명단</a></li>
       <li><a href="#sec-score" data-toc="sec-score">점수</a></li>
       <li><a href="#sec-save" data-toc="sec-save">저장</a></li>
-      <li class="toc-note">세특 ―<br>대화에서 만듭니다</li>
+      <li class="toc-note">세특:<br>대화에서 만듭니다</li>
       <li><a href="#sec-review" data-toc="sec-review">검수</a></li>
       <li><a href="#sec-review-save" data-toc="sec-review-save">검수 저장</a></li>
       <li><a href="#sec-cleanup" data-toc="sec-cleanup">정리</a></li>
@@ -414,7 +414,7 @@
         <li><a href="#sec-roster">명단</a></li>
         <li><a href="#sec-score">점수</a></li>
         <li><a href="#sec-save">저장</a></li>
-        <li class="toc-note">세특 ―<br>대화에서 만듭니다</li>
+        <li class="toc-note">세특:<br>대화에서 만듭니다</li>
         <li><a href="#sec-review">검수</a></li>
         <li><a href="#sec-review-save">검수 저장</a></li>
         <li><a href="#sec-cleanup">정리</a></li>
@@ -423,10 +423,10 @@
 
     <!-- ═══ 인원 ═══ -->
     <section id="sec-count" class="sec" aria-labelledby="h-count">
-      <h2 id="h-count">이 활동 대상은 몇 명입니까</h2>
-      <p class="measure" id="count-desc">명단을 보기 전에 아시는 수를 적어 주세요. 정원에서 전출·자퇴를 뺀 수입니다. 이 수와 붙여넣은 명단이 다르면 화면이 그 자리에서 말합니다.</p>
+      <h2 id="h-count">활동 대상 인원</h2>
+      <p class="measure" id="count-desc">명단을 보기 전에 알고 있는 수를 입력하세요. 정원에서 전출·자퇴를 뺀 수입니다. 이 수와 붙여넣은 명단이 다르면 바로 알립니다.</p>
       <p class="field">
-        <label for="count-input" class="sr-only">이 활동 대상은 몇 명입니까</label>
+        <label for="count-input" class="sr-only">활동 대상 인원</label>
         <input type="text" inputmode="numeric" pattern="[0-9]{1,3}" id="count-input" aria-describedby="count-desc">
         <span>명</span>
       </p>
@@ -438,7 +438,7 @@
     <!-- ═══ 명단 ═══ -->
     <section id="sec-roster" class="sec" aria-labelledby="h-roster">
       <h2 id="h-roster">명단 붙여넣기</h2>
-      <p class="measure" id="roster-desc">엑셀에서 학번 열과 이름 열을 함께 긁어(Ctrl+C) 붙여넣으세요. 따로 두 번 붙이면 행이 어긋나고, 어긋난 명단은 어떤 검사로도 잡히지 않습니다.</p>
+      <p class="measure" id="roster-desc">엑셀에서 학번 열과 이름 열을 함께 복사(Ctrl+C)해 붙여넣으세요. 따로 두 번 붙여넣으면 행이 어긋나며, 어긋난 명단은 어떤 검사로도 검출되지 않습니다.</p>
       <label for="src" class="sr-only">명단 붙여넣기</label>
       <textarea id="src" spellcheck="false" aria-describedby="roster-desc" placeholder="30101&#9;김하늘&#10;30102&#9;이서준"></textarea>
     </section>
@@ -450,24 +450,24 @@
       <div id="check-count-line" aria-live="polite"></div>
 
       <fieldset id="check-col">
-        <legend>첫 줄을 이렇게 읽었습니다.</legend>
+        <legend>첫 줄 인식 결과</legend>
         <dl class="kv">
           <div><dt>학번</dt><dd id="check-col-id"></dd></div>
           <div><dt>이름</dt><dd id="check-col-name"></dd></div>
         </dl>
         <div class="btnrow">
-          <button type="button" class="btn" id="btn-col-ok">맞습니다</button>
-          <button type="button" class="btn" id="btn-col-swap">열이 바뀌었습니다</button>
+          <button type="button" class="btn" id="btn-col-ok">열 일치</button>
+          <button type="button" class="btn" id="btn-col-swap">열 바뀜</button>
         </div>
-        <p class="measure hint" id="save-gate-note">저장은 위 확인을 마치신 뒤에 나옵니다.</p>
+        <p class="measure hint" id="save-gate-note">위 확인을 마친 뒤에 저장할 수 있습니다.</p>
       </fieldset>
 
       <div>
-        <h3 id="h-errata">손봐야 할 곳</h3>
+        <h3 id="h-errata">수정할 항목</h3>
         <div id="errata-list"></div>
       </div>
 
-      <p class="measure limits">이 검사가 못 잡는 것 — 이름끼리 자기들끼리 뒤바뀐 명단입니다. 표의 이름 몇 개를 눈으로 확인해 주세요.</p>
+      <p class="measure limits">이름끼리 뒤바뀐 명단은 자동으로 확인할 수 없습니다. 표의 이름 몇 개를 직접 확인하세요.</p>
 
       <div class="tablewrap">
         <table>
@@ -483,8 +483,8 @@
     <!-- ═══ 점수 ═══ -->
     <section id="sec-score" class="sec" aria-labelledby="h-score">
       <h2 id="h-score">점수 (선택)</h2>
-      <p class="measure" id="score-desc">채점표에서 학번 열과 점수 열을 함께 긁어 붙여넣으세요. 비워 두면 점수 없이 진행합니다.</p>
-      <p class="measure hint" id="score-wait">명단을 먼저 붙여넣으시면 어느 열이 점수인지 대조할 수 있습니다.</p>
+      <p class="measure" id="score-desc">채점표에서 학번 열과 점수 열을 함께 복사해 붙여넣으세요. 비워 두면 점수 없이 진행합니다.</p>
+      <p class="measure hint" id="score-wait">명단을 먼저 붙여넣으면 어느 열이 점수인지 대조할 수 있습니다.</p>
       <label for="scoresrc" class="sr-only">점수</label>
       <textarea id="scoresrc" spellcheck="false" aria-describedby="score-desc" placeholder="30101&#9;15&#10;30102&#9;13"></textarea>
       <div id="scorenotices"></div>
@@ -505,30 +505,30 @@
 
       <div class="rolebox-row">
         <section class="rolebox rolebox-local empty" aria-labelledby="rb-local-title">
-          <h3 id="rb-local-title">이 컴퓨터에만 두는 것</h3>
+          <h3 id="rb-local-title">이 컴퓨터에만 보관할 파일</h3>
           <div id="rb-local-body">
             <p>이 화면에서는 아직 만들지 않았습니다.</p>
-            <p>활동 폴더에 이미 있을 수 있습니다 — 화면은 폴더를 볼 수 없습니다.</p>
+            <p>활동 폴더에 이미 있을 수 있습니다. 이 화면에서는 폴더 내용을 확인할 수 없습니다.</p>
           </div>
         </section>
         <section class="rolebox rolebox-ai" aria-labelledby="rb-ai-title">
-          <h3 id="rb-ai-title">AI에게 주는 것</h3>
+          <h3 id="rb-ai-title">AI에 전달할 파일</h3>
           <div id="rb-ai-body">
             <p>이 화면에서는 아직 만들지 않았습니다.</p>
-            <p>검수를 마치면 여기에 검수diff(AI용).json이 생깁니다. 이름도 학번도 들어가지 않습니다.</p>
+            <p>검수를 마치면 여기에 검수diff(AI용).json이 생성됩니다. 이름과 학번은 포함되지 않습니다.</p>
           </div>
         </section>
       </div>
 
       <div id="save-actions"></div>
-      <p class="measure hint" id="save-waiting">명단을 붙여넣고 열이 맞는지 확인하시면 여기에 저장 단추가 나타납니다.</p>
+      <p class="measure hint" id="save-waiting">명단을 붙여넣고 열이 맞는지 확인하면 여기에 저장 단추가 표시됩니다.</p>
     </section>
 
     <!-- ═══ 이중선: 대화로 돌아가기 ═══ -->
     <section class="bridge" aria-labelledby="h-bridge">
       <hr class="rule-double">
-      <h2 id="h-bridge">여기서 대화로 돌아갑니다</h2>
-      <p>저장을 마치면 규칙·구조·표본을 정하는 대화가 20~60분 이어집니다. 그동안 이 창은 닫으셔도 됩니다. 끝나면 다시 열어 아래로 오세요.</p>
+      <h2 id="h-bridge">다음 단계: AI 대화</h2>
+      <p>저장을 마치면 규칙·구조·표본을 정하는 대화가 20~60분 이어집니다. 그동안 이 창은 닫아도 됩니다. 대화가 끝나면 다시 열어 아래에서 이어서 진행하세요.</p>
       <hr class="rule-double">
     </section>
 
@@ -537,12 +537,12 @@
       <h2 id="h-review" tabindex="-1">검수<output id="review-progress" aria-live="polite"></output></h2>
 
       <div id="review-empty">
-        <p class="measure">원문과 세특을 나란히 놓고 고치는 곳입니다.</p>
-        <p class="measure">활동 폴더의 검수번들.json을 이 자리에 끌어다 놓거나 아래 단추로 고르세요.</p>
+        <p class="measure">원문과 세특을 나란히 보며 수정합니다.</p>
+        <p class="measure">활동 폴더의 검수번들.json을 여기에 끌어다 놓거나 아래 단추로 선택하세요.</p>
         <p class="measure">파일이 아직 없다면 대화로 돌아가 전체 생성을 마치세요. 생성이 끝나야 이 파일이 만들어집니다.</p>
         <div id="review-drop">
           <input type="file" id="rv-load" accept=".json">
-          <label for="rv-load" class="btn">검수번들.json 고르기</label>
+          <label for="rv-load" class="btn">검수번들.json 선택</label>
         </div>
       </div>
 
@@ -555,7 +555,7 @@
     <section id="sec-review-save" class="sec" aria-labelledby="h-review-save">
       <h2 id="h-review-save">검수 저장</h2>
       <div id="review-save-body">
-        <p class="measure hint">검수번들.json을 불러오면 여기에 저장 단추가 나타납니다.</p>
+        <p class="measure hint">검수번들.json을 불러오면 여기에 저장 단추가 표시됩니다.</p>
       </div>
     </section>
 
@@ -564,9 +564,9 @@
     <!-- ═══ 정리 ═══ -->
     <section id="sec-cleanup" class="sec" aria-labelledby="h-cleanup">
       <h2 id="h-cleanup">정리</h2>
-      <p class="measure">검수까지 마치면 실명이 든 중간 파일을 지웁니다. 대화창에 이렇게 말씀하세요.</p>
+      <p class="measure">검수를 마치면 실명이 포함된 중간 파일을 삭제합니다. 대화창에 아래 문장을 입력하세요.</p>
       <p><code>중간 파일 파기해 줘</code></p>
-      <p class="measure hint">지울 목록을 먼저 보여 드리고, 확인하신 뒤에 지웁니다.</p>
+      <p class="measure hint">삭제 목록을 확인한 뒤 삭제합니다.</p>
     </section>
 
   </main>
@@ -812,20 +812,20 @@ const ROSTER = (() => {
     if (state.expectedCount == null) {
       return {
         kind: "awaiting",
-        text: "명단을 받았습니다. 위 칸에 아시는 수를 먼저 적어 주세요 — 적으신 뒤라야 대조가 의미를 갖습니다.",
-        escapeLabel: "모르겠습니다. 명단을 보고 정하겠습니다",
+        text: "명단을 읽었습니다. 위 칸에 알고 있는 인원을 먼저 입력하세요. 먼저 입력해야 대조가 의미를 갖습니다.",
+        escapeLabel: "명단 인원으로 진행",
       };
     }
     if (state.expectedResolvedByEscape) {
-      return { kind: "escaped", text: `명단에서 센 ${n}명으로 진행합니다. 이 수는 따로 대조하지 않았습니다.` };
+      return { kind: "escaped", text: `명단의 ${n}명으로 진행합니다. 이 인원은 따로 대조하지 않았습니다.` };
     }
     if (state.expectedCount === n) {
-      return { kind: "match", text: `${n}명을 읽었습니다. 적어 두신 ${state.expectedCount}명과 같습니다.` };
+      return { kind: "match", text: `${n}명을 읽었습니다. 입력한 ${state.expectedCount}명과 일치합니다.` };
     }
     return {
       kind: "mismatch",
-      text: `적어 두신 ${state.expectedCount}명과 붙여넣은 ${n}명이 다릅니다.`,
-      sub: "명단에서 다시 세지 마시고, 어느 쪽이 맞는지 원본 표를 확인해 주세요.",
+      text: `입력한 ${state.expectedCount}명과 붙여넣은 ${n}명이 다릅니다.`,
+      sub: "명단에서 다시 세지 말고 어느 쪽이 맞는지 원본 표를 확인하세요.",
     };
   }
 
@@ -918,45 +918,45 @@ const ROSTER = (() => {
 
     if (state.sheetSplitRow && state.sheetSplitResolution == null) {
       items.push(`<div class="errata-item">
-        <p>${state.sheetSplitRow}행에서 머리글로 보이는 줄(학번 이름)이 다시 나옵니다. 표 두 개를 이어 붙이신 것 같습니다.</p>
+        <p>${state.sheetSplitRow}행에서 머리글로 보이는 줄(학번 이름)이 다시 나타납니다. 표 두 개를 이어 붙인 것으로 보입니다.</p>
         <div class="btnrow">
           <button type="button" class="btn" data-action="sheet-cut">${state.sheetSplitRow}행부터 잘라내기</button>
-          <button type="button" class="btn" data-action="sheet-keep">그대로 두기</button>
+          <button type="button" class="btn" data-action="sheet-keep">그대로 유지</button>
         </div></div>`);
     }
 
     if (state.dupRows.length && state.dupResolution == null) {
       const detail = state.dupRows.map(d => `${d.first}행 ${esc(d.sid)} · ${d.rowNum}행 ${esc(d.sid)}`).join(" · ");
       items.push(`<div class="errata-item">
-        <p>학번이 겹치는 행이 ${state.dupRows.length}개 있습니다. (${detail})</p>
+        <p>학번이 중복된 행이 ${state.dupRows.length}개 있습니다. (${detail})</p>
         <p class="cause">여러 반을 함께 붙여넣었거나 출석번호를 학번으로 쓴 표일 수 있습니다.</p>
         <div class="btnrow">
-          <button type="button" class="btn" data-action="dup-drop">뒤엣것 지우기</button>
-          <button type="button" class="btn" data-action="dup-keep">둘 다 두기</button>
+          <button type="button" class="btn" data-action="dup-drop">뒤 행 삭제</button>
+          <button type="button" class="btn" data-action="dup-keep">둘 다 유지</button>
         </div></div>`);
     }
 
     if (state.multiClassPrefixes.length === 2 && state.multiClassResolution == null) {
       const [a, b] = state.multiClassPrefixes;
       items.push(`<div class="errata-item">
-        <p>학번 앞자리가 ${esc(a)}·${esc(b)} 두 가지입니다. 두 반을 함께 붙여넣으셨습니까?</p>
+        <p>학번 앞자리가 ${esc(a)}·${esc(b)} 두 가지입니다. 두 반을 함께 붙여넣었습니까?</p>
         <div class="btnrow">
-          <button type="button" class="btn" data-action="class-${esc(a)}">${esc(a)}반만 두기</button>
-          <button type="button" class="btn" data-action="class-${esc(b)}">${esc(b)}반만 두기</button>
-          <button type="button" class="btn" data-action="class-both">둘 다 두기</button>
+          <button type="button" class="btn" data-action="class-${esc(a)}">${esc(a)}반만 유지</button>
+          <button type="button" class="btn" data-action="class-${esc(b)}">${esc(b)}반만 유지</button>
+          <button type="button" class="btn" data-action="class-both">둘 다 유지</button>
         </div></div>`);
     }
 
     if (state.blank > 0) {
       items.push(`<div class="errata-item"><p>학번이나 이름이 빈 행 ${state.blank}개를 건너뛰었습니다. (${state.blankRows.join(", ")}행)</p></div>`);
     } else {
-      items.push(`<div class="errata-item"><p>버린 행은 없습니다.</p></div>`);
+      items.push(`<div class="errata-item"><p>건너뛴 행은 없습니다.</p></div>`);
     }
 
     if (state.cols.via === "값 판별" && state.cols.idLen && state.cols.idLen <= 2 && !state.shortIdAcknowledged) {
       items.push(`<div class="errata-item">
         <p>학번으로 읽은 값이 1, 2, 3 …처럼 짧습니다. 출석번호 열을 학번으로 읽었을 수 있습니다.</p>
-        <div class="btnrow"><button type="button" class="btn" data-action="col-swap">열이 바뀌었습니다</button></div></div>`);
+        <div class="btnrow"><button type="button" class="btn" data-action="col-swap">열 바뀜</button></div></div>`);
     }
 
     box.innerHTML = items.join("");
@@ -1016,7 +1016,7 @@ const ROSTER = (() => {
     if (!scoreless.length) { box.hidden = true; return; }
 
     box.hidden = false;
-    lead.textContent = `점수가 없는 학생 ${scoreless.length}명입니다. 미제출입니까?`;
+    lead.textContent = `점수가 없는 학생이 ${scoreless.length}명입니다. 미제출입니까?`;
     list.innerHTML = scoreless.map(s => {
       const name = `sub-${esc(s.학번)}`;
       const cur = state.submission[s.학번];
@@ -1055,7 +1055,7 @@ const ROSTER = (() => {
       if (hit > best) { best = hit; idCol = c; }
     }
     if (idCol < 0) {
-      wrap.innerHTML = '<p class="measure">붙여넣은 값에서 명렬의 학번을 하나도 찾지 못했습니다. 학번 열이 함께 선택됐는지 확인해 주세요.</p>';
+      wrap.innerHTML = '<p class="measure">붙여넣은 값에서 명렬의 학번을 하나도 찾지 못했습니다. 학번 열이 함께 선택되었는지 확인하세요.</p>';
       renderSubmission();
       return;
     }
@@ -1073,7 +1073,7 @@ const ROSTER = (() => {
       if (rank > bestScore) { bestScore = rank; valCol = c; }
     }
     if (valCol < 0) {
-      wrap.innerHTML = '<p class="measure">점수 열을 찾지 못했습니다. 학번과 점수 두 열을 함께 붙여넣어 주세요.</p>';
+      wrap.innerHTML = '<p class="measure">점수 열을 찾지 못했습니다. 학번과 점수 두 열을 함께 붙여넣으세요.</p>';
       renderSubmission();
       return;
     }
@@ -1095,11 +1095,11 @@ const ROSTER = (() => {
 
     const notes = [];
     if (numeric && graded)
-      notes.push(`숫자 점수 ${numeric}건과 등급 ${graded}건이 섞여 있습니다. 한 가지로 통일해 주세요.`);
+      notes.push(`숫자 점수 ${numeric}건과 등급 ${graded}건이 섞여 있습니다. 한 가지로 통일하세요.`);
     const missing = state.students.filter(s => s.제출 && !seen.has(s.학번)).length;
-    if (missing) notes.push(`제출자 중 점수가 붙여넣기에 없는 학생 ${missing}명.`);
-    if (unknown) notes.push(`명렬에 없는 학번 ${unknown}줄을 건너뛰었습니다(헤더 줄이거나 다른 반일 수 있습니다).`);
-    if (blank) notes.push(`점수 칸이 빈 학생 ${blank}명.`);
+    if (missing) notes.push(`제출자 중 붙여넣은 값에 점수가 없는 학생이 ${missing}명입니다.`);
+    if (unknown) notes.push(`명렬에 없는 학번 ${unknown}행을 건너뛰었습니다(머리글 행이거나 다른 반일 수 있습니다).`);
+    if (blank) notes.push(`점수 칸이 빈 학생이 ${blank}명입니다.`);
     wrap.innerHTML = notes.map(m => `<p class="measure">${esc(m)}</p>`).join("");
 
     state.scores = (numeric && graded) ? [] : items;
@@ -1135,26 +1135,26 @@ const ROSTER = (() => {
 
     if (where === "선택한 위치") {
       setStatus("저장함");
-      result.textContent = `명렬.json을 저장했습니다 — ${students.length}명, 인원 확인됨.`;
+      result.textContent = `명렬.json을 저장했습니다(${students.length}명, 인원 확인됨).`;
     } else {
       setStatus("내려받기 폴더 확인");
-      result.textContent = "명렬.json을 내려받았습니다. 브라우저가 막았을 수 있으니 내려받기 폴더에 파일이 있는지 확인해 주세요. 화면은 폴더를 볼 수 없어 여기까지만 말씀드립니다.";
+      result.textContent = "명렬.json을 내려받았습니다. 브라우저가 차단했을 수 있으므로 내려받기 폴더에 파일이 있는지 확인하세요. 이 화면에서는 폴더 내용을 확인할 수 없습니다.";
     }
 
     // 실명이 든 상태가 되면 제목에 '실명 있음'을 붙인다(§3.6 — 색이 아니라 낱말이 먼저).
     document.querySelector(".rolebox-local").classList.remove("empty");
     document.getElementById("rb-local-body").innerHTML =
       `<p class="filename">명렬.json</p>
-       <p class="meta">${students.length}명 · 실명과 학번 있음</p>
+       <p class="meta">${students.length}명 · 실명·학번 포함</p>
        <p class="meta">${where === "선택한 위치" ? "저장함" : "내려받기 폴더 확인"}</p>
-       <p>이 파일은 활동 폴더에만 둡니다. 대화창에 열어서 붙여넣지 마세요.</p>`;
+       <p>이 파일은 활동 폴더에만 보관합니다. 내용을 열어 대화창에 붙여넣지 마세요.</p>`;
 
     if (!document.getElementById("btn-clear-roster")) {
       const clearWrap = document.createElement("div");
       clearWrap.id = "clear-roster-wrap";
       clearWrap.innerHTML =
-        `<div class="btnrow"><button type="button" class="btn" id="btn-clear-roster">화면에서 명단 지우기</button></div>
-         <p class="measure hint">저장을 마치셨으면 눌러 주세요. 이 브라우저 창에서 이름과 학번이 사라집니다. 파일은 그대로 남습니다.</p>`;
+        `<div class="btnrow"><button type="button" class="btn" id="btn-clear-roster">화면에서 명단 삭제</button></div>
+         <p class="measure hint">저장을 마쳤으면 누르세요. 이 브라우저 창에서 이름과 학번이 삭제됩니다. 저장된 파일은 그대로 남습니다.</p>`;
       document.getElementById("save-actions").appendChild(clearWrap);
       document.getElementById("btn-clear-roster").addEventListener("click", clearScreen);
     }
@@ -1177,7 +1177,7 @@ const ROSTER = (() => {
       const rosterEl = document.getElementById("src");
       rosterEl.value = rosterEl.value ? rosterEl.value + "\n" + text : text;
       document.getElementById("count-feedback").textContent =
-        "붙여넣으신 것이 명단으로 보여 아래 명단 칸에 넣었습니다. 인원 칸에는 숫자만 적어 주세요.";
+        "붙여넣은 내용이 명단으로 판단되어 아래 명단 칸에 넣었습니다. 인원 칸에는 숫자만 입력하세요.";
       parse();
     }
   });
@@ -1279,7 +1279,7 @@ const REVIEW = (() => {
     const done = data.students.filter(s => s.검수완료).length;
     const changed = data.students.filter(s => original.get(keyOf(s))?.세특 !== s.세특).length;
     document.getElementById("review-progress").textContent =
-      ` · ${data.students.length}명 중 ${done}명 마침 · 수정 ${changed}건`;
+      ` · ${data.students.length}명 중 ${done}명 완료 · 수정 ${changed}건`;
   }
 
   function rowHtml(s, idx) {
@@ -1316,16 +1316,16 @@ const REVIEW = (() => {
           <h4>세특</h4>
           <textarea class="underline" data-i="${idx}" data-role="seteuk">${esc(s.세특)}</textarea>
           <div class="review-meta">
-            <span${over ? ' class="over"' : ""}>${u}바이트 (NEIS 기준)${data.상한바이트 ? ` · 상한 ${data.상한바이트}` : ""}${data.상한바이트 ? ` · ${over ? `${u - data.상한바이트}바이트 넘었습니다` : `남은 ${data.상한바이트 - u}바이트`}` : ""}</span>
+            <span${over ? ' class="over"' : ""}>${u}바이트 (NEIS 기준)${data.상한바이트 ? ` · 상한 ${data.상한바이트}` : ""}${data.상한바이트 ? ` · ${over ? `${u - data.상한바이트}바이트 초과` : `${data.상한바이트 - u}바이트 남음`}` : ""}</span>
             ${hits.length ? `<span class="hits"> · 금지 낱말이 있습니다 — ${hits.map(esc).join(", ")}</span>` : ""}
             ${changed ? `<span> · 수정됨</span>` : ""}
           </div>
           <div class="review-memo">
-            <label for="memo-${idx}">왜 고쳤는지 한 줄 (선택)</label>
+            <label for="memo-${idx}">수정 사유 한 줄 (선택)</label>
             <input id="memo-${idx}" data-i="${idx}" data-role="memo" value="${esc(s.검수메모)}">
           </div>
           <div class="btnrow">
-            <button type="button" class="btn primary" data-role="done-next" data-i="${idx}">마치고 다음 <small>⌃⏎</small></button>
+            <button type="button" class="btn primary" data-role="done-next" data-i="${idx}">완료 후 다음 <small>⌃⏎</small></button>
           </div>
         </div>
       </div>
@@ -1337,7 +1337,7 @@ const REVIEW = (() => {
     const rest = data.students.filter(s => !s.우선검토?.length);
     let html = "";
     if (flagged.length) {
-      html += `<h3 class="review-group-title">먼저 볼 ${flagged.length}명</h3><hr class="rule">
+      html += `<h3 class="review-group-title">우선 확인 ${flagged.length}명</h3><hr class="rule">
         <ul class="review-list" data-group="flagged">${flagged.map(s => rowHtml(s, data.students.indexOf(s))).join("")}</ul>`;
     }
     html += `<h3 class="review-group-title">나머지 ${rest.length}명</h3><hr class="rule">
@@ -1426,7 +1426,7 @@ const REVIEW = (() => {
     const hits = bannedHits(s.세특);
     const changed = original.get(keyOf(s))?.세특 !== s.세특;
     metaEl.innerHTML =
-      `<span${over ? ' class="over"' : ""}>${u}바이트 (NEIS 기준)${data.상한바이트 ? ` · 상한 ${data.상한바이트}` : ""}${data.상한바이트 ? ` · ${over ? `${u - data.상한바이트}바이트 넘었습니다` : `남은 ${data.상한바이트 - u}바이트`}` : ""}</span>` +
+      `<span${over ? ' class="over"' : ""}>${u}바이트 (NEIS 기준)${data.상한바이트 ? ` · 상한 ${data.상한바이트}` : ""}${data.상한바이트 ? ` · ${over ? `${u - data.상한바이트}바이트 초과` : `${data.상한바이트 - u}바이트 남음`}` : ""}</span>` +
       (hits.length ? `<span class="hits"> · 금지 낱말이 있습니다 — ${hits.map(esc).join(", ")}</span>` : "") +
       (changed ? `<span> · 수정됨</span>` : "");
   }
@@ -1516,9 +1516,9 @@ const REVIEW = (() => {
           <button type="button" class="btn" id="rv-anyway">그래도 저장</button>
           <button type="button" class="btn" id="rv-goto">${notDone}명 보러 가기</button>
         </div>` : ""}
-      <div class="btnrow"><button type="button" class="btn primary" id="rv-save-ai">AI에게 줄 파일 저장</button></div>
+      <div class="btnrow"><button type="button" class="btn primary" id="rv-save-ai">AI 전달용 파일 저장</button></div>
       <p id="rv-save-ai-result" aria-live="polite"></p>
-      <div class="btnrow"><button type="button" class="btn" id="rv-save-local" disabled>실명 검수본도 저장</button></div>
+      <div class="btnrow"><button type="button" class="btn" id="rv-save-local" disabled>실명 검수본 저장</button></div>
       <p id="rv-save-local-result" aria-live="polite"></p>
     `;
 
@@ -1539,12 +1539,12 @@ const REVIEW = (() => {
       const where = await saveFile("검수diff(AI용).json", diff);
       if (where === null) { document.getElementById("rv-save-ai-result").textContent = "저장을 취소했습니다."; return; }
       document.getElementById("rv-save-ai-result").textContent =
-        `검수diff(AI용).json을 내려받았습니다 — 수정 ${diff.변경.length}건. 대화창에는 이 파일만 주세요.`;
+        `검수diff(AI용).json을 내려받았습니다(수정 ${diff.변경.length}건). 대화창에는 이 파일만 전달하세요.`;
       document.getElementById("rb-ai-body").innerHTML =
         `<p class="filename">검수diff(AI용).json</p>
          <p class="meta">수정 ${diff.변경.length}건 · 이름·학번 없음</p>
          <p class="meta">내려받기 폴더 확인</p>
-         <p>이 파일을 대화창에 주세요.</p>`;
+         <p>이 파일을 대화창에 전달하세요.</p>`;
       document.getElementById("rv-save-local").disabled = false;
     });
 
@@ -1553,7 +1553,7 @@ const REVIEW = (() => {
       const where = await saveFile("검수본(실명·보관용).json", 검수본);
       if (where === null) { document.getElementById("rv-save-local-result").textContent = "저장을 취소했습니다."; return; }
       document.getElementById("rv-save-local-result").textContent =
-        `검수본(실명·보관용).json을 내려받았습니다. 방금 받은 두 파일 중 이름에 (실명·보관용)이 붙은 쪽이 더 최근입니다. 대화창에 넣을 것은 (AI용)이 붙은 쪽입니다.`;
+        `검수본(실명·보관용).json을 내려받았습니다. 내려받은 두 파일 중 파일명에 (실명·보관용)이 붙은 쪽이 더 최근 파일입니다. 대화창에는 (AI용)이 붙은 파일을 전달하세요.`;
     });
 
     const anywayBtn = document.getElementById("rv-anyway");
@@ -1570,7 +1570,7 @@ const REVIEW = (() => {
       document.getElementById("review-empty").hidden = false;
       const p = document.createElement("p");
       p.className = "measure";
-      p.textContent = `검수번들.json을 읽지 못했습니다. 대화에서 만든 파일이 맞는지 확인해 주세요. (${err.message})`;
+      p.textContent = `검수번들.json을 읽지 못했습니다. 대화에서 만든 파일이 맞는지 확인하세요. (${err.message})`;
       document.getElementById("review-empty").appendChild(p);
     }
   });

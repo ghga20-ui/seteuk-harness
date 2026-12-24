@@ -185,7 +185,7 @@
     if (blocking.length) {
       message.hidden = false;
       message.replaceChildren(document.createTextNode(blocking[0].warning));
-      const rescan = node("button", "", "파일 바꾸기");
+      const rescan = node("button", "", "파일 변경");
       rescan.type = "button";
       rescan.addEventListener("click", scan);
       const inspect = node("button", "", "구분 기준 확인");
@@ -213,7 +213,7 @@
     if (populationCount && answerCount && !hasUnified && populationCount > answerCount) {
       alert.hidden = false;
       alert.className = "notice changed";
-      alert.innerHTML = `<div><strong>미제출 추정 ${populationCount - answerCount}명</strong><span>진행을 막지는 않습니다. 검수 파일에서 다시 확인할 수 있습니다.</span></div>`;
+      alert.innerHTML = `<div><strong>미제출 추정 ${populationCount - answerCount}명</strong><span>준비는 계속할 수 있으며, 검수 파일에서 다시 확인할 수 있습니다.</span></div>`;
     } else {
       alert.hidden = true;
       alert.replaceChildren();
@@ -276,7 +276,7 @@
   }
 
   async function scan() {
-    $("#scan-status").textContent = "활동 폴더를 살펴보고 있습니다.";
+    $("#scan-status").textContent = "활동 폴더 확인 중";
     try {
       const response = await fetch(`/api/scan?token=${encodeURIComponent(token)}`, { cache: "no-store" });
       if (!response.ok) throw new Error("자료 목록을 읽지 못했습니다.");
@@ -289,7 +289,7 @@
       const activityInput = $("[name=activity_name]");
       activityInput.value = inferredActivityName();
       restorePrevious();
-      $("#scan-status").textContent = `전체 자료 ${scanData.source_count}개 (파일 ${scanData.file_count}개) — 필요한 자료의 역할 버튼을 눌러 주세요.`;
+      $("#scan-status").textContent = `전체 자료 ${scanData.source_count}개(파일 ${scanData.file_count}개)입니다. 자료별 역할을 선택하세요.`;
       renderAll();
       if (window.innerWidth <= 940) $("#source-drawer").open = false;
     } catch (error) {
@@ -300,7 +300,7 @@
   function renderResult(payload) {
     const summary = payload.summary;
     $("#result-copy").textContent = payload.ready
-      ? "자료와 작성 기준을 로컬에 저장했습니다. 다음 대화에서는 학생의 근거를 어떤 구조와 표현으로 기록할지 함께 정합니다."
+      ? "자료 연결과 작성 기준을 이 컴퓨터에 저장했습니다."
       : `저장했지만 확인할 항목이 남았습니다: ${summary.확인코드.map((code) => codeLabels[code] || code).join(" · ")}`;
     const settings = summary.작성설정;
     const sourceSummary = summary.자료현황;
@@ -344,7 +344,7 @@
     if (!byteError.hidden || !form.reportValidity()) return;
     const finish = $("#finish");
     finish.disabled = true;
-    $("#form-status").textContent = "자료 연결과 개인정보 분리를 확인하고 있습니다.";
+    $("#form-status").textContent = "자료 연결과 개인정보 분리 확인 중";
     const payload = {
       activity_name: form.elements.activity_name.value,
       target_bytes: target,
