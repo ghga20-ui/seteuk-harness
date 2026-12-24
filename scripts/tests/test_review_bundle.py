@@ -159,9 +159,9 @@ def test_priority_review_reasons_cover_each_category(tmp_path):
          "세특": "예외 처리된 학생임.", "비고": "", "예외": True},
         {"학번": "10103", "이름": "박미정", "핵심소재": "가상 작품C", "톤등급": "중",
          "세특": "톤 조정이 필요해 보임.", "비고": "검토 필요", "예외": False},
-        # 상한 100바이트의 95%(95바이트) 이상 — '가'(3바이트) x 32 = 96바이트
+        # 상한 100바이트 초과 — '가'(3바이트) x 34 = 102바이트
         {"학번": "10104", "이름": "최시늉", "핵심소재": "가상 작품D", "톤등급": "중",
-         "세특": "가" * 32, "비고": "", "예외": False},
+         "세특": "가" * 34, "비고": "", "예외": False},
         # 목표 50바이트의 60%(30바이트) 이하
         {"학번": "10105", "이름": "한연습", "핵심소재": "가상 작품E", "톤등급": "중",
          "세특": "짧음", "비고": "", "예외": False},
@@ -354,3 +354,11 @@ def test_zero_students_fails(tmp_path):
     assert proc.returncode == 1
     assert not out.exists()
     assert "학생이 없습니다" in proc.stdout
+
+
+def test_length_within_the_limit_is_not_flagged_as_over():
+    """상한에 가깝다는 이유만으로 '분량 초과'라고 표시하지 않는다."""
+    from pseudonymize import build_review_bundle
+    drafts = {"classes": [{"name": "1반", "students": [{"학번": "10101", "이름": "김가상", "세특": "가" * 33 + "a"}]}]}
+    bundle = build_review_bundle(drafts, {"map": {"10101": "S-1111"}}, profile={"목표바이트": 90, "상한바이트": 100})
+    assert bundle["students"][0]["우선검수사유"] == []

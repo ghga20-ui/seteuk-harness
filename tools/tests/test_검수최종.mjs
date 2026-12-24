@@ -139,7 +139,7 @@ T.REVIEW.load(BUNDLE());
   ok(s.우선검수사유[0].code === "NO_EVIDENCE",
      "구형 우선검토 배열에 구조화 사유가 섞여도 객체를 문자열로 뭉개지 않는다",
      JSON.stringify(s.우선검수사유));
-  ok(T.REVIEW.priorityLabel(s) === "근거 확인 필요", "구조화 사유를 짧은 한국어 라벨로 표시한다");
+  ok(T.REVIEW.priorityLabel(s) === "근거 미발견", "구조화 사유를 짧은 한국어 라벨로 표시한다");
 }
 {
   const b = BUNDLE();
@@ -217,6 +217,44 @@ ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하
      "구형 포괄 REVIEW를 교사의 미해결 항목으로 세지 않는다");
   ok(T.els.get("pairs-panel").hidden === true,
      "구형 포괄 REVIEW를 확인 목록에서 숨긴다");
+}
+
+// ── 교사가 고친 구절은 다시 확인하라고 하지 않는다 ────────────
+{
+  const make = () => {
+    const b = BUNDLE();
+    b.금지어 = []; b.금지문자패턴 = ""; b.상한바이트 = 5000;
+    Object.assign(b.students[0], {
+      세특: "상인의 손을 관찰함. 태도가 성실함.", 원문: "상인의 손을 보았다.", 의미검수: [], 재작성요청: null,
+      짝: [{ id: "P01", n: 1, 세특: "상인의 손을 관찰함", 원문: "상인의 손을 보았다", 상태: "승인대기" }],
+      짝없음: [{ id: "N01", 세특: "태도가 성실함", 상태: "승인대기" }] });
+    b.students = [b.students[0]];
+    return b;
+  };
+  const type = text => { T.els.get("editor").value = text; T.REVIEW.refreshEditor(); };
+  T.REVIEW.load(make());
+  ok(JSON.stringify([...T.REVIEW.warnKinds()]) === '[["근거 연결 확인",1],["근거 미발견",1]]',
+     "미확인 항목을 종류별로 센다", JSON.stringify([...T.REVIEW.warnKinds()]));
+  T.REVIEW.requestFinish();
+  ok(T.els.get("confirm-msg").textContent.includes("미확인 2건(근거 연결 확인 1 · 근거 미발견 1)"),
+     "완료할 때 종류별 건수를 보여 준다", T.els.get("confirm-msg").textContent);
+
+  type("상인의 손을 살펴봄. 태도가 성실함.");
+  ok(JSON.stringify([...T.REVIEW.warnKinds()]) === '[["근거 미발견",1]]', "고친 구절만 빠지고 나머지는 남는다");
+  type("상인의 손을 살펴봄. 맡은 일을 끝까지 함.");
+  const un = T.REVIEW.unresolvedCounts();
+  ok(un.승인대기 === 0 && un.재검수필요 === 0 && T.REVIEW.warnKinds().size === 0, "모두 고치면 미해결이 없다", JSON.stringify(un));
+  ok(T.els.get("pairs-panel").hidden === true, "고친 구절은 확인 목록에도, 표시 실패 안내에도 나오지 않는다");
+  ok(T.els.get("edit-cap-r").textContent === "편집 · 교사 수정 2건", "교사 수정 건수만 조용히 보여 준다");
+  const change = T.REVIEW.buildOutputs().diff.짝상태변경.find(x => x.pair_id === "P01");
+  ok(change && change.사유코드 === "PAIR_STALE", "고침 기록에는 연결이 끊긴 사실이 남는다", JSON.stringify(change));
+  type("상인의 손을 관찰함. 태도가 성실함.");
+  ok(T.REVIEW.unresolvedCounts().승인대기 === 2, "원래 문장으로 되돌리면 확인 항목도 돌아온다");
+
+  const broken = make();
+  broken.students[0].세특 = "처음부터 구절이 없음. 태도가 성실함.";
+  T.REVIEW.load(broken);
+  ok(T.REVIEW.unresolvedCounts().재검수필요 === 1, "처음부터 어긋난 연결은 계속 알린다");
 }
 
 // ── 같은 원인은 접힌 묶음 하나로 표시한다 ────────────────────

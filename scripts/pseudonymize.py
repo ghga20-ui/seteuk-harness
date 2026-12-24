@@ -3110,8 +3110,8 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
     금지어·금지문자를 표시할 수 있게 그대로 싣는다.
 
     우선검토(판단이 필요해 검수 순서를 앞당길 사유)에는 최소한 다음을 담는다:
-    예외 답안 확인, 비고에 '검토 필요'/'추정'/'교정'/'확인' 포함, 바이트가 상한의
-    95% 이상이거나 목표의 60% 이하, 매핑에 토큰이 없음. 해당 없으면 빈 목록.
+    예외 답안 확인, 비고에 '검토 필요'/'추정'/'교정'/'확인' 포함, 바이트가 상한을
+    넘거나 목표의 60% 이하, 매핑에 토큰이 없음. 해당 없으면 빈 목록.
     """
     profile = profile or {}
     target = int(profile.get("목표바이트", 700))
@@ -3179,8 +3179,8 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
 
             세특 = entry["세특"] or ""
             nbytes = len(세특.encode("utf-8"))
-            if nbytes >= limit * 0.95:
-                add_reason("BYTE_OVER", "분량 상한 근접")
+            if nbytes > limit:
+                add_reason("BYTE_OVER", "분량 상한 초과")
             elif nbytes <= target * 0.6:
                 add_reason("BYTE_UNDER", "분량 목표 대비 크게 미달")
 
