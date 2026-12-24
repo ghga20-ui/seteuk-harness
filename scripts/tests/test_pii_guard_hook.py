@@ -37,6 +37,7 @@ def test_name_rules_apply_only_inside_seteuk_folder(tmp_path):
     plain.mkdir()
     (act / "세특 결과").mkdir(parents=True)  # 파기 뒤처럼 작업파일이 없는 상태
     names = ("명렬.json", "검수본(실명·보관용).json", "검수.html", "확인사항.html", "세특초안.xlsx",
+             "소설 비평 세특 초안.xlsx", "소설 비평 세특 확정본.xlsx", "소설 비평 세특 확정본 (1).xlsx",
              "검수diff(AI용).json")
     for name in names:
         for folder in (plain, act, act / "세특 결과"):
@@ -57,6 +58,8 @@ def test_name_rules_apply_only_inside_seteuk_folder(tmp_path):
         f'cat "{a}/검수.html"',
         f'cat "{a}/세특 결과/검수.html"',
         f"cat {a}/세특\\ 결과/검수.html",
+        f'py -c "open(\'{a}/소설 비평 세특 확정본 (1).xlsx\')"',
+        f"py x.py {a}/소설\\ 비평\\ 세특\\ 초안.xlsx",
         f'cd "{a}" && cat 검수.html',
         f'D="{a}/세특 결과"; cat "$D"/검수.html',
         'cat "$D/검수.html"',

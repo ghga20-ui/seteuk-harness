@@ -3007,6 +3007,50 @@ def _cmd_destroy(args) -> int:
     return 0
 
 
+def _cmd_export_final(args) -> int:
+    """교사 검수본을 초안과 같은 양식의 확정본 엑셀로 저장한다.
+
+    검수본은 실명 산출물이라 에이전트가 열 수 없다 — 이 명령이 로컬에서 읽고
+    화면에는 인원과 건수만 낸다.
+    """
+    from verify_seteuk import write_xlsx_file, xlsx_path
+
+    try:
+        reviewed = _read_json(args.input)
+        roster = _read_json(args.roster)
+        profile = _read_json(args.profile)
+    except (OSError, ValueError):
+        print("검수본, 명렬, 활동프로파일 중 하나를 읽지 못했습니다. 경로를 확인해 주세요.")
+        return 1
+    classes = reviewed.get("classes") if isinstance(reviewed, dict) else None
+    students = [s for cls in classes or [] for s in cls.get("students", [])]
+    if not students:
+        print("검수본에 학생이 없습니다. 검수 화면에서 저장한 검수본인지 확인해 주세요.")
+        return 1
+    names = {str(s.get("학번")): s.get("이름") for s in roster.get("students", [])}
+    ids = [str(s.get("학번")) for s in students]
+    wrong = sum(1 for s in students if names.get(str(s.get("학번"))) != s.get("이름"))
+    if wrong or len(set(ids)) != len(ids):
+        print(f"저장 차단: 명렬과 다른 학생 {wrong}명, 학번 중복 {len(ids) - len(set(ids))}건. "
+              "이 활동의 검수본과 명렬이 맞는지 확인해 주세요.")
+        return 1
+    pending = sum(1 for s in students if s.get("재작성요청"))
+    if pending:
+        print(f"저장 차단: 처리하지 않은 재작성 요청이 {pending}건 있습니다. "
+              "검수를 마치거나 요청을 취소한 뒤 다시 실행하세요.")
+        return 1
+    out = xlsx_path(args.out, profile, "확정본")
+    if os.path.exists(out):
+        print("같은 이름의 확정본이 이미 있습니다. 직접 고친 내용이 있을 수 있어 덮어쓰지 않았습니다. "
+              "기존 파일의 이름을 바꾸거나 --out에 다른 .xlsx 경로를 지정하세요.")
+        return 1
+    write_xlsx_file(reviewed, {}, out)
+    blank = sum(1 for s in students if not str(s.get("세특") or "").strip())
+    print(f"확정본 저장: {len(classes)}개 반 {len(students)}명, 세특이 빈 학생 {blank}명")
+    print(f"저장 위치: {out}")
+    return 0
+
+
 def _cmd_finalize(args) -> int:
     draft = _read_json(args.input)
     roster = _read_json(args.roster)
@@ -3522,6 +3566,15 @@ def main(argv=None) -> int:
     p_finalize.add_argument("--mapping", required=True, help="매핑.json 경로")
     p_finalize.add_argument("--out", required=True, help="실명초안.json 저장 경로")
     p_finalize.set_defaults(func=_cmd_finalize)
+
+    p_final = sub.add_parser("export-final", help="교사 검수본을 확정본 엑셀로 저장(실명 산출물)")
+    p_final.add_argument("input", help="검수본(실명·보관용).json 경로(로컬에서만 읽는다)")
+    p_final.add_argument("--roster", required=True, help="명렬.json 경로(학번·이름 대조용)")
+    p_final.add_argument("--profile", required=True, help="활동프로파일.json 경로(파일 이름에 쓸 활동명)")
+    p_final.add_argument("--out", required=True,
+                         help="저장할 폴더. 파일 이름은 '<활동명> 세특 확정본.xlsx'가 된다"
+                              "(.xlsx 경로를 주면 그 이름을 쓴다)")
+    p_final.set_defaults(func=_cmd_export_final)
 
     p_review = sub.add_parser("review-bundle", help="브라우저 검수용 번들 생성(실명 산출물)")
     p_review.add_argument("--drafts", required=True,

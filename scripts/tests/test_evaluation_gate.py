@@ -66,13 +66,9 @@ def test_cli_passes_with_evaluation_evidence(tmp_path):
     assert out.exists()
 
 
-def test_saved_xlsx_has_ai_draft_notice_sheet(tmp_path):
-    from openpyxl import load_workbook
-
+def test_save_prints_neis_notice(tmp_path):
     proc, out = _run_cli(tmp_path, PROFILE_WITH_EVAL)
     assert proc.returncode == 0
-    wb = load_workbook(str(out))
-    assert wb.sheetnames[0] == "안내"
-    text = " ".join(str(c.value) for row in wb["안내"].iter_rows() for c in row if c.value)
-    assert "AI 초안" in text
+    text = proc.stdout
+    assert "AI 초안" in text and "NEIS" in text
     assert "검수" in text

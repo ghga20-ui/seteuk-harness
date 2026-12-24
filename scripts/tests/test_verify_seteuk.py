@@ -6,12 +6,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_seteuk import (
-    autofill_subjects,
     check_text,
-    extract_subject,
     find_name_intrusions,
     save_xlsx,
     verify_drafts,
+    xlsx_path,
 )
 
 PROFILE = {"활동명": "가상 활동", "문두": "가상 활동에서", "목표바이트": 700, "상한바이트": 760,
@@ -149,9 +148,9 @@ def test_saved_xlsx_byte_column_is_live_formula(tmp_path):
     out = tmp_path / "out.xlsx"
     save_xlsx(drafts, report, str(out))
     ws = load_workbook(str(out))["1반"]
-    value = ws["F2"].value
+    value = ws["D2"].value
     assert isinstance(value, str) and value.startswith("=")
-    assert "LENB(E2)" in value and "LEN(E2)" in value
+    assert "LENB(C2)" in value and "LEN(C2)" in value
 
 
 def test_cli_blocks_save_on_fail(tmp_path):
@@ -266,79 +265,81 @@ def test_cli_no_save_no_roster_still_allowed(tmp_path):
     assert "NO_ROSTER" in proc.stdout
 
 
-def test_extract_subject_from_first_quote():
-    text = "소설 비평하기 활동에서 '노인과 바다(헤밍웨이)'를 선정하여 서술 기법을 분석함."
-    assert extract_subject(text) == "노인과 바다(헤밍웨이)"
-
-
-def test_extract_subject_takes_first_quote_only():
-    text = "'첫번째 작품'과 '두번째 작품'을 비교하여 분석함."
-    assert extract_subject(text) == "첫번째 작품"
-
-
-def test_extract_subject_no_quote_returns_empty():
-    text = "빈 답안으로 처리되어 별도 기록 없음."
-    assert extract_subject(text) == ""
-
-
-def test_extract_subject_unclosed_quote_returns_empty_no_exception():
-    text = "가상 활동에서 '닫히지 않은 작품명을 계속 서술함."
-    assert extract_subject(text) == ""
-
-
-def test_autofill_subjects_fills_empty_and_counts():
-    drafts = make_drafts(text="소설 비평하기 활동에서 '노인과 바다(헤밍웨이)'를 선정하여 분석함.")
-    drafts["classes"][0]["students"][0]["핵심소재"] = ""
-    filled, blank = autofill_subjects(drafts)
-    assert filled == 1
-    assert blank == 0
-    assert drafts["classes"][0]["students"][0]["핵심소재"] == "노인과 바다(헤밍웨이)"
-
-
-def test_autofill_subjects_leaves_existing_value_untouched():
-    drafts = make_drafts()
-    drafts["classes"][0]["students"][0]["핵심소재"] = "교사가 채운 값"
-    filled, blank = autofill_subjects(drafts)
-    assert filled == 0
-    assert blank == 0
-    assert drafts["classes"][0]["students"][0]["핵심소재"] == "교사가 채운 값"
-
-
-def test_autofill_subjects_blank_stays_blank_when_no_quote():
-    drafts = make_drafts(text="예외 처리된 빈 답안으로 별도 서술 없음.", exempt=True)
-    drafts["classes"][0]["students"][0]["핵심소재"] = ""
-    filled, blank = autofill_subjects(drafts)
-    assert filled == 0
-    assert blank == 1
-    assert drafts["classes"][0]["students"][0]["핵심소재"] == ""
-
-
-def test_cli_save_autofills_subject_column_and_reports_without_names(tmp_path):
-    """저장 시 빈 핵심소재를 세특 첫 작품명으로 채우고, 요약 줄에 이름·학번이 없어야 한다."""
+def test_xlsx_has_only_class_sheets_and_plain_columns(tmp_path):
+    """표지 시트와 핵심소재·평가수준 열이 없고, 값이 제목과 같은 열에 놓인다."""
     from openpyxl import load_workbook
 
     drafts = make_drafts()
-    drafts["classes"][0]["students"][0]["핵심소재"] = ""
-    drafts_path = tmp_path / "d.json"
-    profile_path = tmp_path / "p.json"
-    roster_path = tmp_path / "r.json"
+    drafts["classes"][0]["students"][0].update(평가수준="상", 비고="확인 필요")
     out = tmp_path / "out.xlsx"
-    drafts_path.write_text(json.dumps(drafts, ensure_ascii=False), encoding="utf-8")
-    profile_path.write_text(json.dumps(PROFILE, ensure_ascii=False), encoding="utf-8")
-    roster_path.write_text(json.dumps(ROSTER, ensure_ascii=False), encoding="utf-8")
+    save_xlsx(drafts, {}, str(out))
+    wb = load_workbook(str(out))
+    assert wb.sheetnames == ["1반"]
+    header, row = wb["1반"].iter_rows(values_only=True)
+    assert header == ("학번", "이름", "세특", "바이트수", "비고")
+    assert row[:3] == ("10101", "김가상", GOOD_TEXT) and row[4] == "확인 필요"
+
+
+def test_xlsx_name_comes_from_activity(tmp_path):
+    folder = str(tmp_path)
+    name = lambda activity: Path(xlsx_path(folder, {"활동명": activity}, "초안"))
+    assert name("소설 비평하기") == tmp_path / "소설 비평하기 세특 초안.xlsx"
+    assert name("시/소설: 비교?") == tmp_path / "시 소설 비교 세특 초안.xlsx"
+    assert name("..\\밖") .parent == tmp_path
+    assert name(None) == tmp_path / "세특 초안.xlsx"
+    assert xlsx_path("a/b.xlsx", {"활동명": "x"}, "초안") == "a/b.xlsx"
+
+
+def test_cli_save_into_folder_uses_activity_name(tmp_path):
+    files = {"d": make_drafts(), "p": PROFILE, "r": ROSTER}
+    for key, value in files.items():
+        (tmp_path / f"{key}.json").write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     script = str(Path(__file__).resolve().parents[1] / "verify_seteuk.py")
     proc = subprocess.run(
-        [sys.executable, script, str(drafts_path), "--profile", str(profile_path),
-         "--roster", str(roster_path), "--save", str(out), "--expected-count", "1"],
-        capture_output=True, text=True, encoding="utf-8",
-    )
-    assert proc.returncode == 0
-    summary_lines = [ln for ln in proc.stdout.splitlines() if "핵심소재 자동 기입" in ln]
-    assert summary_lines == ["핵심소재 자동 기입: 1명(빈칸 0명은 그대로)."]
-    assert "김가상" not in summary_lines[0]
-    assert "10101" not in summary_lines[0]
-    ws = load_workbook(str(out))["1반"]
-    assert ws["C2"].value == "가상의 책(작가)"
+        [sys.executable, script, str(tmp_path / "d.json"), "--profile", str(tmp_path / "p.json"),
+         "--roster", str(tmp_path / "r.json"), "--save", str(tmp_path), "--expected-count", "1"],
+        capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "가상 활동 세특 초안.xlsx").exists()
+
+
+def test_export_final_uses_same_format_and_keeps_names_out_of_stdout(tmp_path):
+    from openpyxl import load_workbook
+
+    reviewed = {"classes": [{"name": "1반", "students": [
+        {"학번": "10101", "이름": "김가상", "핵심소재": "가상의 책", "톤등급": "상",
+         "세특": "교사가 고친 문장임.", "비고": "", "예외": False, "재작성요청": None}]}]}
+    script = str(Path(__file__).resolve().parents[1] / "pseudonymize.py")
+    src, roster = tmp_path / "r.json", tmp_path / "m.json"
+    out = tmp_path / "가상 활동 세특 확정본.xlsx"
+    profile = tmp_path / "p.json"
+    profile.write_text(json.dumps(PROFILE, ensure_ascii=False), encoding="utf-8")
+    roster.write_text(json.dumps(ROSTER, ensure_ascii=False), encoding="utf-8")
+
+    def run():
+        src.write_text(json.dumps(reviewed, ensure_ascii=False), encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, script, "export-final", str(src), "--roster", str(roster),
+             "--profile", str(profile), "--out", str(tmp_path)],
+            capture_output=True, text=True, encoding="utf-8")
+        assert "김가상" not in proc.stdout and "10101" not in proc.stdout
+        return proc
+
+    student = reviewed["classes"][0]["students"][0]
+    student["재작성요청"] = {"방식": "일부", "지시": "다시"}
+    assert run().returncode == 1 and not out.exists()
+    student["재작성요청"] = None
+    student["이름"] = "이가상"
+    assert run().returncode == 1 and not out.exists()
+    student["이름"] = "김가상"
+    proc = run()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    wb = load_workbook(str(out))
+    assert wb.sheetnames == ["1반"]
+    assert [c.value for c in wb["1반"][1]] == ["학번", "이름", "세특", "바이트수", "비고"]
+    assert wb["1반"]["C2"].value == "교사가 고친 문장임."
+    before = out.read_bytes()
+    assert run().returncode == 1 and out.read_bytes() == before  # 교사가 고친 확정본을 덮어쓰지 않는다
 
 
 def test_cli_handles_bom_prefixed_json_inputs(tmp_path):

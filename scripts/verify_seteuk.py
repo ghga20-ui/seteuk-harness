@@ -85,44 +85,6 @@ def load_rules(path=RULES_PATH) -> dict:
 
 
 RULES = load_rules()
-FIRST_QUOTED = re.compile(r"'([^']*)'")
-
-
-def extract_subject(text: str) -> str:
-    """세특 본문에서 첫 번째 작은따옴표 안 내용(작품명)을 추출한다.
-
-    세특 규칙상 작은따옴표는 작품명 표기 전용이므로 첫 '…' 안 내용이 곧 작품명이다.
-    작은따옴표가 없거나 닫히지 않으면(예외 처리된 빈 답안 등) 빈 문자열을 반환한다.
-    중첩·비정상 따옴표가 있어도 첫 쌍만 취하고 예외를 내지 않는다.
-    """
-    if not text:
-        return ""
-    match = FIRST_QUOTED.search(text)
-    if not match:
-        return ""
-    return match.group(1).strip()
-
-
-def autofill_subjects(drafts: dict) -> tuple[int, int]:
-    """핵심소재가 빈 학생에 한해 세특 본문 첫 작품명으로 채운다.
-
-    이미 값이 있으면(교사가 채운 값 포함) 절대 덮어쓰지 않는다.
-    반환값: (채운 인원수, 시도했으나 빈칸으로 남은 인원수).
-    """
-    filled = 0
-    blank = 0
-    for cls in drafts.get("classes", []):
-        for student in cls.get("students", []):
-            existing = str(student.get("핵심소재", "") or "").strip()
-            if existing:
-                continue
-            subject = extract_subject(student.get("세특", ""))
-            if subject:
-                student["핵심소재"] = subject
-                filled += 1
-            else:
-                blank += 1
-    return filled, blank
 
 
 def byte_limit(profile: dict) -> int:
@@ -716,7 +678,10 @@ def verify_token_drafts(drafts: dict, profile: dict,
 
 
 def save_xlsx(drafts: dict, report: dict, out_path) -> None:
-    """검증 보고서와 함께 반별 시트로 저장한다. 호출 전 FAIL 0을 보장할 것.
+    """반별 시트로 저장한다. 초안과 확정본이 같은 양식을 쓴다.
+
+    초안은 호출 전 FAIL 0을 보장할 것. 안내(표지) 시트는 두지 않는다 — 검수 전
+    NEIS 입력 금지 안내는 저장 직후 화면 출력과 대화에서 알린다.
 
     out_path는 경로 문자열 또는 바이너리 쓰기 파일 객체(openpyxl이 둘 다
     지원한다) — main()은 0o600으로 미리 연 파일 객체를 넘겨 권한을 통제한다.
@@ -730,30 +695,62 @@ def save_xlsx(drafts: dict, report: dict, out_path) -> None:
 
     wb = Workbook()
     wb.remove(wb.active)
-    notice = wb.create_sheet("안내")
-    notice["A1"] = "AI 초안 — 교사 검수 전"
-    notice["A2"] = "이 파일의 세특은 AI가 생성한 초안입니다. 교사가 실제 수행과의 일치, 허위·과장 여부,"
-    notice["A3"] = "기재요령 준수를 검수·승인하기 전에는 NEIS에 입력할 수 없습니다."
-    notice["A1"].font = Font(bold=True, size=14, color="C00000")
-    notice.column_dimensions["A"].width = 90
     for cls in drafts.get("classes", []):
         ws = wb.create_sheet(cls.get("name", "시트"))
-        ws.append(["학번", "이름", "핵심소재", "평가수준", "세특", "바이트수", "비고"])
+        ws.append(["학번", "이름", "세특", "바이트수", "비고"])
         for cell in ws[1]:
             cell.font = Font(bold=True)
             cell.fill = PatternFill("solid", fgColor="D9E1F2")
             cell.alignment = Alignment(horizontal="center", vertical="center")
         for row_idx, s in enumerate(cls.get("students", []), start=2):
-            ws.append([s.get("학번", ""), s.get("이름", ""), s.get("핵심소재", ""),
-                       s.get("평가수준", s.get("톤등급", "")), s.get("세특", ""),
-                       f"=(LENB(E{row_idx})-LEN(E{row_idx}))*2+LEN(E{row_idx})",
+            ws.append([s.get("학번", ""), s.get("이름", ""), s.get("세특", ""),
+                       f"=(LENB(C{row_idx})-LEN(C{row_idx}))*2+LEN(C{row_idx})",
                        s.get("비고", "")])
-        for col, width in zip("ABCDEFG", [8, 8, 24, 7, 90, 8, 30]):
+        for col, width in zip("ABCDE", [8, 8, 90, 8, 30]):
             ws.column_dimensions[col].width = width
         for row in ws.iter_rows(min_row=2):
+            row[2].alignment = Alignment(wrap_text=True, vertical="top")
             row[4].alignment = Alignment(wrap_text=True, vertical="top")
-            row[6].alignment = Alignment(wrap_text=True, vertical="top")
     wb.save(out_path)
+
+
+def xlsx_path(target: str, profile: dict, kind: str) -> str:
+    """저장 위치를 정한다. 폴더를 주면 '<활동명> 세특 <초안|확정본>.xlsx'로 이름을 붙인다.
+
+    .xlsx로 끝나는 경로를 주면 그 이름을 그대로 쓴다. 활동명에서 파일 이름에
+    쓸 수 없는 문자는 빈칸으로 바꾼다('시/소설' 같은 활동명이 폴더로 읽히지 않게).
+    """
+    if target.lower().endswith(".xlsx"):
+        return target
+    activity = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(profile.get("활동명") or ""))
+    activity = " ".join(activity.split())[:80].strip(" .")
+    return str(Path(target) / f"{activity} 세특 {kind}.xlsx".strip())
+
+
+def write_xlsx_file(drafts: dict, report: dict, path: str) -> None:
+    """엑셀을 소유자 전용 권한으로 원자적으로 저장한다.
+
+    xlsx에는 반 전체의 실명·세특이 들어 있어 명렬·매핑표와 같은 등급의 민감
+    산출물이다 — pseudonymize._open_private처럼 생성 순간부터 0o600을 준다
+    (Windows는 mode를 무시하고 프로필 폴더의 ACL이 맡는다). 크래시가 남긴
+    헐거운 권한의 .tmp 잔재도 fchmod로 좁힌다(Windows엔 fchmod가 없어 건너뛴다).
+    """
+    import os
+
+    tmp_path = path + ".tmp"
+    try:
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            save_xlsx(drafts, report, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
 
 
 def _texts_by_token(path, keys: tuple[str, ...]) -> dict[str, str]:
@@ -801,7 +798,8 @@ def main(argv=None) -> int:
         help="토큰 단계의 짝 단위 의미검수 후 사용한다. 신규 산출물은 의미검수대상으로 표시된 "
              "학생의 구조화 짝·짝없음 ID마다 정확히 하나의 PASS/REVIEW 결과를 요구한다",
     )
-    parser.add_argument("--save", help="검증 통과 시 저장할 xlsx 경로")
+    parser.add_argument("--save", help="검증 통과 시 저장할 폴더. 파일 이름은 '<활동명> 세특 초안.xlsx'가 된다"
+                             "(.xlsx 경로를 주면 그 이름을 쓴다)")
     args = parser.parse_args(argv)
 
     # utf-8-sig: 교사가 초안·프로파일·명렬 JSON을 메모장에서 편집하면 BOM이 붙을 수 있다.
@@ -969,8 +967,6 @@ def main(argv=None) -> int:
         print("저장 차단: FAIL을 모두 해소한 뒤 다시 실행하세요.")
         return 1
     if args.save:
-        import os
-
         # ① 교사 선언 인원수 대조 — 명렬·초안 어느 쪽에서도 파생되지 않은 유일한
         # 외부 정보다. 명렬이 통째로 잘못돼도(행 밀림 등) 이 값은 영향받지 않으므로
         # 저장될 행 수와 어긋나면 오귀속·누락을 구조적으로 의심할 수 있다.
@@ -1020,30 +1016,10 @@ def main(argv=None) -> int:
             except OSError:
                 pass
 
-        filled, blank = autofill_subjects(drafts)
-        print(f"핵심소재 자동 기입: {filled}명(빈칸 {blank}명은 그대로).")
-
-        tmp_path = args.save + ".tmp"
-        try:
-            # 검수 xlsx에는 반 전체의 실명·세특이 들어 있어 명렬·매핑표와 같은
-            # 등급의 민감 산출물이다 — pseudonymize._open_private처럼 생성
-            # 순간부터 0o600을 준다(Windows는 mode를 무시하고 프로필 폴더의
-            # ACL이 맡는다). 크래시가 남긴 헐거운 권한의 .tmp 잔재도 fchmod로
-            # 좁힌다(Windows엔 fchmod가 없어 건너뛴다). fsync 후 os.replace로
-            # 교체하는 원자적 구조는 그대로다.
-            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                save_xlsx(drafts, report, f)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, args.save)
-        except Exception:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-            raise
-        print(f"저장 완료: {args.save}")
+        save_path = xlsx_path(args.save, profile, "초안")
+        write_xlsx_file(drafts, report, save_path)
+        print(f"저장 완료: {save_path}")
+        print("AI 초안입니다. 교사가 검수·승인하기 전에는 NEIS에 입력하지 마세요.")
     return 0
 
 

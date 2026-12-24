@@ -257,7 +257,7 @@ def test_save_xlsx_succeeds_with_intact_content(tmp_path, capsys):
     ws = load_workbook(str(out_path))["1반"]
     assert ws["A2"].value == "30101"
     assert ws["B2"].value == "김가상"
-    assert ws["E2"].value == GOOD_TEXT
+    assert ws["C2"].value == GOOD_TEXT
 
 
 @posix_only

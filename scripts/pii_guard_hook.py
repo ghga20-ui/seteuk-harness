@@ -32,7 +32,7 @@ ALWAYS_BLOCKED_NAME_PATTERNS = (
     re.compile(r"^검수본.*\.json$", re.IGNORECASE),
     re.compile(r"^검수(?!템플릿).*\.html$", re.IGNORECASE),
     re.compile(r"^확인.*\.html$", re.IGNORECASE),
-    re.compile(r"^세특초안.*\.xlsx$", re.IGNORECASE),
+    re.compile(r"세특[ _]?(?:초안|확정본).*\.xlsx$", re.IGNORECASE),
     re.compile(r"^생성입력_.*\.json$", re.IGNORECASE),
     re.compile(r"^제출자학번.*\.txt$", re.IGNORECASE),
     re.compile(r"^페이지매핑.*\.json$", re.IGNORECASE),
@@ -68,7 +68,7 @@ ACTIVE_MARKERS = ("명렬.json", "매핑.json", LOCAL_MANIFEST, "세특작성상
 SHELL_ALWAYS_SENSITIVE = re.compile(
     r"(?:명렬|매핑|페이지매핑|실명초안|검수번들|검수본|생성입력_)[^\s\"'/\\|;]*\.json"
     r"|활동준비\(로컬전용\)|검수본\(실명|실명초안|검수번들|생성입력_|제출자학번|인적크롭|스캔원본"
-    r"|(?:검수(?!템플릿)|확인)[^\s\"'/\\|;]*\.html|세특초안[^\s\"'/\\|;]*\.xlsx",
+    r"|(?:검수(?!템플릿)|확인)[^\s\"'/\\|;]*\.html|세특\\?[ _]?(?:초안|확정본)[^\"'/|;\n]*\.xlsx",
     re.IGNORECASE,
 )
 

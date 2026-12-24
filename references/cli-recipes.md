@@ -6,7 +6,7 @@
 
 산출물을 활동 폴더에 흩어 놓지 않는다.
 
-- `<결과>` = `<활동폴더>/세특 결과`: 교사가 여는 파일만 둔다(`검수.html`, `확인.html`, `세특초안.xlsx`, 확정본).
+- `<결과>` = `<활동폴더>/세특 결과`: 교사가 여는 파일만 둔다(`검수.html`, `확인.html`, `<활동명> 세특 초안.xlsx`, `<활동명> 세특 확정본.xlsx`). 엑셀 이름은 활동프로파일의 `활동명`으로 CLI가 붙이므로 폴더만 지정한다.
 - `<작업>` = `<결과>/작업파일`: 그 밖의 모든 입력 사본·중간 산출물·상태 파일을 둔다. 임시로 만든 변환 파일도 여기에만 두고, 이름은 파기 대상 패턴(`생성입력*.json`, `책정보*.json` 등)을 따른다.
 - 첫 명령 전에 `<작업>` 폴더를 만든다. 예전처럼 활동 폴더 바로 아래에 있는 진행 중 작업은 그 위치에서 이어간다.
 - 한 폴더에 활동이 여러 개면 활동마다 하위 활동 폴더를 따로 지정한다.
@@ -64,7 +64,7 @@ python scripts/pseudonymize.py score "<채점표.xlsx>" --roster "<작업>/명�
 python scripts/verify_seteuk.py "<토큰초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json" --memos "<작업>/관찰메모.json"
 python scripts/verify_seteuk.py "<의미검수병합초안.json>" --profile "<작업>/활동프로파일.json" --sources "<작업>/토큰본.json" --memos "<작업>/관찰메모.json" --require-semantic-review
 python scripts/pseudonymize.py finalize "<의미검수병합초안.json>" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --out "<작업>/실명초안.json"
-python scripts/verify_seteuk.py "<작업>/실명초안.json" --profile "<작업>/활동프로파일.json" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --submitted "<작업>/매핑.json" --expected-count <확정인원> --save "<결과>/세특초안.xlsx"
+python scripts/verify_seteuk.py "<작업>/실명초안.json" --profile "<작업>/활동프로파일.json" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --submitted "<작업>/매핑.json" --expected-count <확정인원> --save "<결과>"
 ```
 
 `--memos`는 관찰메모를 쓰는 활동에서만 붙인다. 검증기는 짝의 `세특` 구절이 본문에, `원문` 구절이 `출처`가 가리키는 자료에 실제로 있는지 대조한다(띄어쓰기 차이는 무시). 없으면 `PAIR_NOT_IN_DRAFT`·`PAIR_NOT_IN_SOURCE` FAIL이다. 채점표가 출처인 짝처럼 대조할 자료가 없으면 `PAIR_SOURCE_UNCHECKED` WARN으로 남는다. `--save`는 의미검수 결과의 완결성을 항상 함께 검사한다.
@@ -122,6 +122,14 @@ python scripts/pseudonymize.py check-review-diff "<결과>/검수diff(AI용).jso
 ```
 
 `serve_review.py`는 `127.0.0.1` 로컬 전용 자동 저장 서버로 `검수.html`을 띄우며, 수정·완료·승인 시 팝업 없이 `<결과>/검수diff(AI용).json` → `<결과>/검수본(실명·보관용).json` 순서로 원자적 자동 저장하고 `<작업>/검수본_임시상태.json`(파기 대상)에 복원 상태를 보관한다. 검수가 끝나면 서버를 종료한 뒤 `check-review-diff`를 실행한다. 마지막 검사가 통과한 뒤에만 AI용 diff를 읽는다. 실명 검수본은 읽지 않는다.
+
+## 확정본 저장
+
+회고를 마치고 교사가 요청하면 파기하기 전에 실행한다. 검수본을 로컬에서 읽어 초안과 같은 양식(반별 시트, `학번·이름·세특·바이트수·비고`)으로 저장하고, 화면에는 인원과 건수만 낸다. 명렬과 다른 학생이나 남은 재작성 요청이 있거나 같은 이름의 확정본이 이미 있으면 저장하지 않는다.
+
+```powershell
+python scripts/pseudonymize.py export-final "<결과>/검수본(실명·보관용).json" --roster "<작업>/명렬.json" --profile "<작업>/활동프로파일.json" --out "<결과>"
+```
 
 ## 승인 후 파기
 
