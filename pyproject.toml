@@ -5,7 +5,7 @@
 
 [project]
 name = "seteuk-harness"
-version = "0.2.0"
+version = "0.3.0"
 description = "수행평가 학생 원본으로 과세특 초안을 생성하는 자기 성장형 하네스 (Claude, ChatGPT, Antigravity 스킬)"
 requires-python = ">=3.10"
 dependencies = [

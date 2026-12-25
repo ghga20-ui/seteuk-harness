@@ -521,6 +521,9 @@ $("commit").onclick = async () => {
     for (const c of classes) {
       const per = init.pages_per_student || Math.max(1, Math.round(c.page_count / Math.max(1, c.students.length)));
       plan[c.class_label] = firstPlan(c, per);
+      const before = (init.plan || {})[c.class_label];  // 다시 열면 앞서 확정한 배정에서 시작한다
+      if (before && before.length === c.page_count)
+        plan[c.class_label] = { pages: before, want: Object.fromEntries(c.students.map(s => [s.sid, countOf(before, s.sid)])) };
       if (c === classes[0]) $("per").value = per;
     }
     cls = classes[0].class_label;

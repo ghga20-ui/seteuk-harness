@@ -1874,6 +1874,7 @@ def mask_pages_from_manifest(
 
 
 FORM_FILE_NAME = "답안지양식.json"
+MASK_PLAN_NAME = "매핑_쪽배정.json"
 MASK_SUMMARY_NAME = "마스킹요약(AI용).json"
 NAME_PAD = 0.006  # 획이 칸 밖으로 조금 나와도 덮이게
 DEFAULT_NAME_BOX = [0.0, 0.0, 1.0, 0.14]
@@ -2052,6 +2053,7 @@ class _MaskHandler(BaseHTTPRequestHandler):
                 ],
                 "form": self.server.form, "saved_forms": _load_shared_forms(),
                 "pages_per_student": self.server.pages_per_student,
+                "plan": _load_mask_plan(_work_dir(self.server.activity_dir), self.server.class_pages),
             })
             return
         if path in {"/api/page", "/api/crop", "/api/masked"}:
@@ -2138,8 +2140,38 @@ def _clear_old_copies(folder: Path) -> None:
                 path.unlink()
 
 
+def _pages_mark(pages: list[Path]) -> str:
+    """쪽 그림의 내용으로 만든 표시. 스캔이 바뀌면 옛 배정을 쓰지 않으려는 것이다."""
+    mark = hashlib.sha256()
+    for page in pages:
+        mark.update(hashlib.sha256(Path(page).read_bytes()).digest())
+    return mark.hexdigest()
+
+
+def _save_mask_plan(work: Path, class_pages: dict, assignments: list[dict]) -> None:
+    """확정한 쪽별 학생을 남긴다. 학번이 있으므로 매핑 파일처럼 로컬 전용이며 함께 파기된다."""
+    plan = {cls: {"표시": _pages_mark(info["pages"]), "쪽": []} for cls, info in class_pages.items()}
+    for a in assignments:  # 쪽 순서로 정렬되어 있다
+        out = bool(a.get("exclude"))
+        plan[a["class_label"]]["쪽"].append({
+            "sid": None if out else normalize_student_id(a.get("student_id")), "out": out, "rot": int(a.get("rotate") or 0)})
+    pseudonymize._write_json(plan, work / MASK_PLAN_NAME)
+
+
+def _load_mask_plan(work: Path, class_pages: dict) -> dict[str, list]:
+    """앞서 확정한 배정. 스캔이 그대로이고 학생이 모두 명단에 있는 반만 돌려준다."""
+    try:
+        saved = json.loads((work / MASK_PLAN_NAME).read_text(encoding="utf-8-sig"))
+        return {cls: saved[cls]["쪽"] for cls, info in class_pages.items()
+                if cls in saved and len(saved[cls]["쪽"]) == len(info["pages"])
+                and {p["sid"] for p in saved[cls]["쪽"] if not p["out"]} <= {s["sid"] for s in info["students"]}
+                and saved[cls]["표시"] == _pages_mark(info["pages"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def _commit_mask_assignments(root: Path, class_pages: dict, form: dict, assignments: list[dict]) -> dict:
-    assignments = _check_page_assignments(class_pages, assignments)
+    assignments = checked = _check_page_assignments(class_pages, assignments)
     excluded = sum(1 for a in assignments if a.get("exclude"))
     assignments = [a for a in assignments if not a.get("exclude")]
     work = _work_dir(root)
@@ -2241,6 +2273,7 @@ def _commit_mask_assignments(root: Path, class_pages: dict, form: dict, assignme
     }
     _atomic_json(work / MASK_SUMMARY_NAME, summary)
     _atomic_json(work / FORM_FILE_NAME, form)
+    _save_mask_plan(work, class_pages, checked)
     return summary
 
 

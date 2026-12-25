@@ -140,6 +140,33 @@ def test_mask_server_serves_previews_and_keeps_forms_for_other_activities(activi
         server.server_close()
 
 
+def test_reopened_screen_starts_from_the_confirmed_assignment(activity):
+    root, pages = activity
+    work = pa._work_dir(root)
+    assert pa._load_mask_plan(work, pages) == {}
+    given = assign(LEE, KIM, None, KIM)
+    given[1]["rotate"] = 90
+    pa._commit_mask_assignments(root, pages, form(), given)
+    assert pa._load_mask_plan(work, pages)[CLS] == [
+        {"sid": LEE, "out": False, "rot": 0}, {"sid": KIM, "out": False, "rot": 90},
+        {"sid": None, "out": True, "rot": 0}, {"sid": KIM, "out": False, "rot": 0}]
+    assert work / pa.MASK_PLAN_NAME in pseudonymize.detect_stale_artifacts(root)  # 매핑과 함께 파기된다
+
+    fewer = {CLS: {**pages[CLS], "students": pages[CLS]["students"][:1]}}
+    assert pa._load_mask_plan(work, fewer) == {}  # 명단에서 빠진 학생이 있으면 쓰지 않는다
+    Image.new("RGB", (200, 300), (0, 0, 0)).save(pages[CLS]["pages"][0])
+    assert pa._load_mask_plan(work, pages) == {}  # 스캔이 바뀌면 쓰지 않는다
+
+
+def test_handwriting_practice_material_is_fictional():
+    from openpyxl import load_workbook
+    folder = SCRIPTS.parent / "examples" / "손글씨 제안서 쓰기"
+    assert {p.name for p in folder.iterdir()} == {"제안서 답안 스캔.pdf", "제안서 채점표.xlsx"}
+    rows = list(load_workbook(folder / "제안서 채점표.xlsx")["1반"].iter_rows(values_only=True))
+    assert {r[1] for r in rows[1:]} == {"강가상", "김연습", "나견본", "도모의", "문시범", "박표본", "신가공", "윤허구"}
+    assert pa._inspect_pdf_file(folder / "제안서 답안 스캔.pdf")["판정"] == "pdf-scan"
+
+
 def test_changed_pdf_is_rendered_again(tmp_path):
     fitz = pytest.importorskip("fitz")
 

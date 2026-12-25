@@ -362,3 +362,15 @@ def test_length_within_the_limit_is_not_flagged_as_over():
     drafts = {"classes": [{"name": "1반", "students": [{"학번": "10101", "이름": "김가상", "세특": "가" * 33 + "a"}]}]}
     bundle = build_review_bundle(drafts, {"map": {"10101": "S-1111"}}, profile={"목표바이트": 90, "상한바이트": 100})
     assert bundle["students"][0]["우선검수사유"] == []
+
+
+def test_similar_drafts_are_flagged_without_counting_the_shared_opening():
+    opening = "환경 문제 해결 제안서 쓰기 활동에서"
+    same = "급식실에서 남은 음식의 무게를 재고 설문으로 원인을 찾아 선택 배식을 제안함."
+    texts = [f"{opening} {same}", f"{opening} {same.replace('설문', '면담')}", f"{opening} 빗물 이용 시설의 비용을 셈함.", ""]
+    drafts = {"classes": [{"name": "1반", "students": [
+        {"학번": sid, "이름": name, "세특": text} for sid, name, text in zip(IDS, NAMES, texts)]}]}
+    students = P.build_review_bundle(drafts, MAPPING, profile={"문두": opening})["students"]
+    flagged = [any(r["code"] == "SIMILAR" for r in s["우선검수사유"]) for s in students]
+    assert flagged == [True, True, False, False]
+    assert any("1편" in r for r in students[0]["우선검토"])

@@ -3152,6 +3152,26 @@ def _legacy_priority_reasons(structured: list[dict]) -> list[str]:
     return reasons
 
 
+SIMILAR_RATIO = 0.82  # manage_run.py quality의 기본 기준과 같다
+
+
+def _count_similar(texts: list[str]) -> list[int]:
+    """글마다 문장 구성과 표현이 매우 비슷한 다른 글이 몇 편인지 센다."""
+    from difflib import SequenceMatcher
+    counts = [0] * len(texts)
+    for i, left in enumerate(texts):
+        match = SequenceMatcher(None, "", left, autojunk=False)
+        for j in range(i + 1, len(texts)):
+            if not left or not texts[j]:
+                continue
+            match.set_seq1(texts[j])
+            if (match.real_quick_ratio() >= SIMILAR_RATIO and match.quick_ratio() >= SIMILAR_RATIO
+                    and match.ratio() >= SIMILAR_RATIO):
+                counts[i] += 1
+                counts[j] += 1
+    return counts
+
+
 def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None,
                          profile: dict | None = None, rules: dict | None = None,
                          scan_pages: dict[str, list[str]] | None = None) -> dict:
@@ -3290,8 +3310,15 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
                                    result.get("pair_id"))
 
             entry["우선검수사유"] = structured_reasons
-            entry["우선검토"] = _legacy_priority_reasons(structured_reasons)
             students_out.append(entry)
+
+    opening = str(profile.get("문두") or "")  # 모두 같은 문두는 빼고 견준다
+    similar = _count_similar([str(e["세특"] or "").removeprefix(opening).strip() for e in students_out])
+    for entry, count in zip(students_out, similar):
+        if count:
+            entry["우선검수사유"].append({
+                "code": "SIMILAR", "설명": f"문장 구성과 표현이 매우 비슷한 글이 {count}편 더 있습니다."})
+        entry["우선검토"] = _legacy_priority_reasons(entry["우선검수사유"])
 
     return {
         "활동명": activity,
