@@ -131,7 +131,7 @@ WALK_LIMIT = 3000
 
 # 스킬을 부른 대화의 작업 폴더. --skill로 실행됐을 때만 채운다.
 SESSION_ROOT: Path | None = None
-SESSION_EXEMPT_PARTS = {".claude", ".codex", ".agents", ".gemini", ".git", "seteuk-harness"}
+SESSION_EXEMPT_PARTS = {".claude", ".codex", ".agents", ".gemini", ".git", "seteuk-harness", ".seteuk-harness"}
 CODE_ARG_KEYS = ("code", "script", "function", "expression")
 
 # 도구마다 다른 이름을 한 동작으로 모은다(뒤쪽은 Antigravity IDE 계열의 이름).
@@ -405,7 +405,7 @@ def check_file_write(path_str: str, contents: list[str]) -> str | None:
                 )
 
     # 위키 오염 차단 (토큰 S-XXXX / 5자리 학번 금지)
-    if "/seteuk-harness/wiki/" in norm and name != "규칙.json":
+    if re.search(r"/\.?seteuk-harness/wiki/", norm) and name != "규칙.json":
         joined = "\n".join(c for c in contents if isinstance(c, str))
         if WIKI_TOKEN_RE.search(joined):
             return "개인정보 보호 차단: 위키 파일에 학생 토큰(S-XXXX)을 기록할 수 없습니다."

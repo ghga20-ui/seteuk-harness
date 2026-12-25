@@ -1,0 +1,4 @@
+openpyxl==3.1.5
+# 사진과 PDF 답안의 마스킹에 쓴다
+Pillow==12.1.1
+pymupdf==1.27.2

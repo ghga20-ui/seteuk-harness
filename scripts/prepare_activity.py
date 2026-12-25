@@ -928,6 +928,33 @@ def _inspect_xlsx_headers(path: Path, sheet: str | None, students: list[dict] | 
     return cols
 
 
+def _suggest_columns(details: list[dict]) -> dict:
+    """머리글로 짐작한 열. 교사에게 확인받을 때 추천안으로만 쓴다."""
+    found: dict[str, list[dict]] = {"answer": [], "evaluation": [], "observation": []}
+    for item in details:
+        for role in found:
+            if role in item["roles"]:
+                found[role] += [c for c in item.get("열목록") or [] if c not in found[role]]
+    label = lambda c: c["헤더"].split(" / ")[-1].strip()  # noqa: E731
+    skip = re.compile(r"^(학번|번호|이름|성명|반|순번|연번|학년)$")
+    for role in found:
+        found[role] = [c for c in found[role] if not skip.match(label(c))]
+
+    def pick(cols, pattern):
+        return next(({"열": c["열"], "이름": label(c)} for c in cols if re.search(pattern, c["헤더"])), None)
+
+    scores = found["evaluation"]
+    total = pick(scores, r"총점|합계|총계") or pick(scores, r"점수")
+    return {
+        "총점": total,
+        "요소": [{"열": c["열"], "이름": label(c)} for c in scores
+               if c["열"] != (total or {}).get("열") and re.search(r"\(\s*\d+\s*점?\s*\)", c["헤더"])],
+        "등급": pick(scores, r"등급|수준|성취도"),
+        "메모": pick(found["observation"] or scores, r"관찰|메모|특기|비고"),
+        "답안": pick(found["answer"], r"답안|본문|작성|응답|내용"),
+    }
+
+
 def inspect_prepared_activity(activity_dir) -> dict:
     """활동준비(로컬전용).json을 로컬에서 읽어 100% 비식별 자료 상세 요약을 반환한다.
 
@@ -995,6 +1022,7 @@ def inspect_prepared_activity(activity_dir) -> dict:
         "작성설정": manifest.get("작성설정", {}),
         "반별현황": class_counts,
         "자료상세": details,
+        "추천열": _suggest_columns(details),
     }
 
 

@@ -134,7 +134,6 @@
     const tabs = all(".agent-tabs [role='tab']");
     const name = one("#agent-name");
     const panel = one("#install-panel");
-    const support = one("#agent-support");
     const steps = all("[data-agent-step]");
     if (!tabs.length || !name || !panel) return;
 
@@ -144,8 +143,7 @@
         item.setAttribute("aria-selected", String(selected));
         item.tabIndex = selected ? 0 : -1;
       });
-      name.textContent = `${tab.dataset.agent}에서 시작하기`;
-      if (support) support.textContent = tab === tabs[0] ? support.dataset.basic : support.dataset.trial;
+      name.textContent = `${tab.dataset.agent}에서 설치하기`;
       steps.forEach((step) => { step.hidden = step.dataset.agentStep !== tab.dataset.agent; });
       panel.setAttribute("aria-labelledby", tab.id);
       if (focus) tab.focus();

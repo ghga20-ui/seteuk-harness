@@ -1038,6 +1038,26 @@ mark[data-pair-mark].is-active {
   font-size: .9rem;
 }
 
+.agent-steps {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding-left: 1.3em;
+  color: var(--ink-2);
+  font-size: .95rem;
+  line-height: 1.7;
+}
+
+.agent-steps[hidden] {
+  display: none;
+}
+
+.agent-steps li::marker,
+.agent-steps b {
+  color: var(--ink);
+  font-weight: 800;
+}
+
 .copy-box {
   display: grid;
   grid-template-columns: 1fr auto;

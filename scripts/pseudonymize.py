@@ -1570,6 +1570,7 @@ def detect_stale_artifacts(dir_path) -> list:
         base = Path(dir_path).joinpath(*parts)
         for pattern in SENSITIVE_GLOBS:
             found.update(base.glob(pattern))
+            found.update(base.glob(pattern + ".tmp"))  # 저장하다 멈춘 흔적에도 같은 내용이 있다
         for dname in SENSITIVE_WORK_DIRS:
             sub = base / dname
             if sub.is_dir():
@@ -1942,7 +1943,24 @@ def _write_json(obj, path) -> None:
         json.dump(obj, f, ensure_ascii=False, indent=1)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    _replace(tmp, path)
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    """윈도우는 다른 곳에서 읽는 중인 파일을 바꾸지 못하므로 잠깐 기다려 다시 한다.
+
+    끝내 못 바꾸면 임시 파일을 남기지 않는다(학생 자료가 들어 있다).
+    """
+    import time
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.4, 0):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if not wait:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(wait)
 
 
 def _apply_roster_profile(input_path, profile_path, roster) -> int:

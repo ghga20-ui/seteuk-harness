@@ -50,7 +50,9 @@ def test_launcher_blocks_canary_and_fails_closed(shell, tmp_path, monkeypatch, c
     # 준비 명령을 아직 실행하지 않은 작업 폴더의 원본도 막는다(--skill 전달 확인)
     assert "deny" in json.dumps(_launch(shell, read(tmp_path / "답안.xlsx")))
 
-    # 파이썬을 찾지 못하면 통과가 아니라 차단
+    # 파이썬을 찾지 못하면 통과가 아니라 차단. 설치 프로그램이 받은 전용 파이썬도 없는 상황으로 만든다
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     if os.name == "nt":
         # py.exe가 C:\Windows에 설치된 PC도 있어 System32만 남긴다
         env = {**os.environ, "PATH": os.path.join(os.environ["SystemRoot"], "System32")}

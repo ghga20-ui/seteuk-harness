@@ -281,9 +281,11 @@
       const response = await fetch(`/api/scan?token=${encodeURIComponent(token)}`, { cache: "no-store" });
       if (!response.ok) throw new Error("자료 목록을 읽지 못했습니다.");
       scanData = await response.json();
+      // 반이 하나뿐이면 이름에 반이 없는 스캔 파일도 그 반으로 본다. 화면에서 고칠 수 있다.
+      const labels = [...new Set(scanData.sources.map((source) => source.class_label).filter(Boolean))];
       scanData.sources.forEach((source) => {
         source._roles = [];
-        source._class = source.class_label || "";
+        source._class = source.class_label || (labels.length === 1 ? labels[0] : "");
         source._changed = false;
       });
       const activityInput = $("[name=activity_name]");

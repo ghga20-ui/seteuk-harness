@@ -26,7 +26,7 @@ jobs:
           node-version: "20"
 
       - name: Install Python dependencies
-        run: python -m pip install pytest openpyxl Pillow pymupdf
+        run: python -m pip install pytest -r requirements.txt
 
       - name: Byte-compile scripts
         run: python -m compileall scripts
@@ -47,3 +47,37 @@ jobs:
             fi
           done
           exit "$fail"
+
+  install:
+    # 사용자가 받는 설치 파일을 그대로 실행해 설치, 재설치, 삭제를 확인한다.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install, update and remove
+        run: |
+          mkdir -p ~/.claude ~/.codex ~/.gemini
+          zip="$RUNNER_TEMP/skill.zip"
+          run="sh docs/install.sh"
+          python="$HOME/.seteuk-harness/python/bin/python3"
+          if [ "$RUNNER_OS" = Windows ]; then
+            zip="$(cygpath -m "$RUNNER_TEMP")/skill.zip"
+            run="docs/install.cmd"
+            python="$HOME/.seteuk-harness/python/python.exe"
+          fi
+          git archive --format=zip --prefix=seteuk-harness/ -o "$zip" HEAD
+          export SETEUK_SOURCE="file:///${zip#/}"
+          $run
+          $run
+          test -f ~/.claude/skills/seteuk-harness/SKILL.md
+          test -f ~/.agents/skills/seteuk-harness/SKILL.md
+          "$python" -I ~/.agents/skills/seteuk-harness/scripts/install.py remove
+          test ! -e ~/.claude/skills/seteuk-harness
+          test -d ~/.seteuk-harness/wiki

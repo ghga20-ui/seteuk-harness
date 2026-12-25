@@ -321,30 +321,42 @@
       <div class="frame start-grid">
         <div class="start-copy">
           <h2 id="start-title">설치와 첫 실행</h2>
-          <p>Claude Code에서 가장 간단하게 쓸 수 있습니다. Codex와 Antigravity는 실험적으로 지원하며, 처음 한 번 개인정보 차단 훅을 등록해야 합니다.</p>
-          <p class="support-note">처음에는 연습용 자료로 흐름을 익히기를 권합니다.</p>
+          <p>컴퓨터에 설치한 앱의 대화창에 문장 하나를 붙여 넣으면 AI가 설치합니다. 한 앱에서 설치하면 컴퓨터에 있는 나머지 앱에도 함께 설치됩니다.</p>
+          <p class="support-note">웹사이트와 휴대전화에는 설치할 수 없습니다.</p>
         </div>
         <div class="install-panel">
           <div class="agent-tabs" role="tablist" aria-label="사용 환경 선택">
-            <button id="agent-tab-claude" type="button" role="tab" aria-selected="true" aria-controls="install-panel" data-agent="Claude Code">Claude Code</button>
-            <button id="agent-tab-codex" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="Codex">Codex</button>
+            <button id="agent-tab-claude" type="button" role="tab" aria-selected="true" aria-controls="install-panel" data-agent="Claude">Claude</button>
+            <button id="agent-tab-codex" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="ChatGPT">ChatGPT</button>
             <button id="agent-tab-antigravity" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="Antigravity">Antigravity</button>
           </div>
           <div class="install-body" id="install-panel" role="tabpanel" aria-labelledby="agent-tab-claude" tabindex="0">
             <div class="install-meta">
-              <strong id="agent-name">Claude Code에서 시작하기</strong>
-              <span id="agent-support" data-basic="기본 지원" data-trial="실험적 지원">기본 지원</span>
+              <strong id="agent-name">Claude에서 설치하기</strong>
+              <span>설치 시간 약 1분</span>
             </div>
-            <p>아래 문장을 복사해 새 대화에 붙여 넣으세요.</p>
             <div class="copy-box">
-              <code id="install-prompt">https://github.com/ghga20-ui/seteuk-harness 스킬을 이 도구의 사용자 스킬 폴더에 seteuk-harness라는 이름으로 설치해 줘.</code>
+              <code id="install-prompt">https://ghga20-ui.github.io/seteuk-harness/install.md 를 읽고 세특 하네스를 설치해 줘.</code>
               <button type="button" id="copy-install">설치 문장 복사</button>
             </div>
             <p class="copy-status" id="copy-status" aria-live="polite"></p>
-            <p class="agent-step" data-agent-step="Claude Code">설치한 뒤 새 대화에서 /seteuk-harness를 입력하면 개인정보 차단 훅이 자동으로 켜집니다.</p>
-            <p class="agent-step" data-agent-step="Codex" hidden>첫 점검에서 훅 등록을 물으면 동의하고, 입력창에 /hooks를 입력해 pii_guard_hook.py를 승인한 뒤 새 대화를 시작합니다.</p>
-            <p class="agent-step" data-agent-step="Antigravity" hidden>첫 점검에서 훅 등록을 물으면 동의한 뒤 새 대화를 시작합니다.</p>
-            <p>연습하려면 새 폴더에서 “세특 하네스를 연습용 자료로 체험하고 싶어.”라고 요청하세요.</p>
+            <ol class="agent-steps" data-agent-step="Claude">
+              <li>Claude 앱에서 <b>Code</b> 탭을 엽니다. 유료 요금제가 필요합니다.</li>
+              <li>복사한 설치 문장을 붙여 넣습니다. 명령 실행을 허용할지 물으면 허용합니다.</li>
+              <li>활동 폴더를 열고 새 대화에 “세특 쓰자”라고 적습니다.</li>
+            </ol>
+            <ol class="agent-steps" data-agent-step="ChatGPT" hidden>
+              <li>ChatGPT 앱의 왼쪽 메뉴에서 <b>Codex</b>를 엽니다.</li>
+              <li>복사한 설치 문장을 붙여 넣습니다. 명령 실행을 허용할지 물으면 허용합니다.</li>
+              <li>앱을 다시 시작하고 <b>설정 &gt; Hooks</b>에서 <b>pii_guard_hook.py</b>를 승인합니다(처음 한 번만).</li>
+              <li>활동 폴더를 열고 새 대화에 “세특 쓰자”라고 적습니다.</li>
+            </ol>
+            <ol class="agent-steps" data-agent-step="Antigravity" hidden>
+              <li>Antigravity 앱에서 새 대화를 엽니다.</li>
+              <li>복사한 설치 문장을 붙여 넣습니다. 명령 실행을 허용할지 물으면 허용합니다.</li>
+              <li>활동 폴더를 열고 새 대화에 “세특 쓰자”라고 적습니다.</li>
+            </ol>
+            <p>활동 자료가 없으면 새 폴더를 열고 새 대화에 “연습용 자료로 세특 써 보자”라고 적습니다. 가상 학생 8명의 자료로 전체 과정을 볼 수 있습니다.</p>
             <a class="github-link" href="https://github.com/ghga20-ui/seteuk-harness" target="_blank" rel="noreferrer">GitHub에서 자세히 보기 <span aria-hidden="true">↗</span></a>
           </div>
         </div>
