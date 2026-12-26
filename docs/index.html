@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="수행평가 답안과 채점 결과로 교과 세특 초안을 작성하는 AI 스킬. 문장마다 근거가 된 학생 답안을 표시합니다.">
   <meta name="theme-color" content="#f5f5f4">
-  <title>온점: 수행평가 답안을 근거로 쓰는 세특 초안</title>
+  <title>온점: 근거 있는 세특 초안</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='8' y='8' width='84' height='84' rx='16' fill='%231b1b1a'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23ffdd55'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
@@ -18,8 +18,8 @@
     <div class="frame">
       <a class="brand" href="#main">온점</a>
       <nav aria-label="주요 메뉴">
+        <a href="#strengths">특징</a>
         <a href="#flow">작업 순서</a>
-        <a href="#privacy">개인정보</a>
         <a href="#start">설치</a>
       </nav>
     </div>
@@ -27,7 +27,7 @@
 
   <main id="main">
     <section class="hero frame" aria-labelledby="hero-title">
-      <h1 id="hero-title">수행평가 답안을 근거로 쓰는 세특 초안</h1>
+      <h1 id="hero-title">근거 있는 세특 초안</h1>
       <p>초안의 문장과 학생 답안을 같은 번호로 연결합니다. 평가와 최종 판단은 교사가 합니다.</p>
       <a class="button" href="#start">설치 방법</a>
       <figure>
@@ -39,87 +39,85 @@
       </figure>
     </section>
 
-    <section class="flow frame" id="flow" aria-labelledby="flow-title">
-      <h2 id="flow-title">작업 순서</h2>
-      <ol>
-        <li>
-          <div>
-            <h3>자료 연결</h3>
-            <p>답안과 채점표를 연결하고 분량을 정합니다. 학생의 글이나 관찰 기록이 있으면 과목에 관계없이 사용할 수 있습니다.</p>
-          </div>
-          <picture>
-            <source media="(max-width: 640px)" srcset="assets/step-prepare-mobile.png" width="780" height="760">
-            <img src="assets/step-prepare.png" width="1470" height="411" loading="lazy" alt="학생 답안과 채점표 파일을 연결한 준비 화면">
-          </picture>
-        </li>
-        <li>
-          <div>
-            <h3>기준 결정과 초안 작성</h3>
-            <p>몇 가지 질문에 답하고 예시 문장을 고르면 그 기준으로 전체 초안을 작성합니다.</p>
-          </div>
-          <div class="question">
-            <p>이번 제안서에서 학생 간 차이가 가장 잘 드러나는 부분은 무엇입니까?</p>
-            <ul>
+    <section class="strengths frame" id="strengths" aria-label="특징">
+      <article id="privacy">
+        <div>
+          <h2>이름과 학번을 AI에 보내지 않음</h2>
+          <p>이름과 학번 대신 난수 번호를 붙여 작업합니다. 손글씨 답안은 이름을 가린 사본만 보냅니다. 이름은 마지막에 컴퓨터 안에서 스크립트로 합칩니다.</p>
+          <p class="small">학생이 쓴 글의 내용은 AI에 전달됩니다.</p>
+        </div>
+        <div class="panel">
+          <table>
+            <thead><tr><th scope="col">컴퓨터</th><th scope="col">AI</th><th scope="col">완성본</th></tr></thead>
+            <tbody>
+              <tr><td>10101 강가상</td><td><mark>S-3F7A</mark></td><td>10101 강가상</td></tr>
+              <tr><td>10102 김연습</td><td><mark>S-91C4</mark></td><td>10102 김연습</td></tr>
+              <tr><td>10103 나견본</td><td><mark>S-B07E</mark></td><td>10103 나견본</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article>
+        <div>
+          <h2>인터뷰로 정하는 세특의 초점</h2>
+          <p>세특 문장은 어느 채팅창에서나 쉽게 만들 수 있습니다. 온점은 문장을 쓰기 전에 교사에게 먼저 묻습니다. 과제의 맥락, 눈여겨본 점, 원하는 문체를 확인합니다. 이를 바탕으로 학생의 핵심이 드러나는 세특을 씁니다.</p>
+        </div>
+        <div class="stack">
+          <div class="panel">
+            <p class="ask">이번 제안서에서 학생 간 차이가 가장 잘 드러나는 부분은 무엇입니까?</p>
+            <ul class="choices">
               <li class="picked">원인을 자료로 확인한 정도</li>
               <li>해결 방법의 구체성</li>
               <li>반론에 답한 정도</li>
             </ul>
           </div>
-        </li>
-        <li>
-          <div>
-            <h3>교사 검수</h3>
-            <p>근거를 찾지 못한 문장부터 확인해 승인하거나 고칩니다.</p>
-          </div>
-          <picture>
-            <source media="(max-width: 640px)" srcset="assets/step-review-mobile.png" width="780" height="1040">
-            <img src="assets/step-review.png" width="1470" height="1005" loading="lazy" alt="확인할 문장과 승인 단추가 초안 아래에 있는 검수 화면">
-          </picture>
-        </li>
-        <li>
-          <div>
-            <h3>엑셀로 저장</h3>
-            <p>반마다 시트를 나누고 바이트 수를 계산합니다. 교사가 승인한 수정 방식은 다음 활동에도 적용합니다.</p>
-          </div>
-          <img class="sheet" src="assets/screen-excel.png" width="1440" height="686" loading="lazy" alt="학번, 이름, 세특, 바이트 수가 포함된 세특 초안 엑셀">
-        </li>
-      </ol>
-    </section>
-
-    <section class="split frame" aria-labelledby="limits-title">
-      <h2 id="limits-title">하지 않는 일</h2>
-      <ul class="lines">
-        <li>채점 결과 없이 초안 작성</li>
-        <li>학생 자료에 없는 활동이나 성장 추가</li>
-        <li>여러 수행평가를 합친 한 학기 세특 작성</li>
-        <li>교사 검수 없이 확정</li>
-      </ul>
-    </section>
-
-    <section class="split frame" id="privacy" aria-labelledby="privacy-title">
-      <h2 id="privacy-title">개인정보</h2>
-      <div>
-        <div class="pair">
-          <div>
-            <h3>컴퓨터에만 보관</h3>
-            <ul class="lines">
-              <li>이름과 학번</li>
-              <li>채점표 원본</li>
-              <li>실명이 있는 검수 화면</li>
-            </ul>
-          </div>
-          <div>
-            <h3>AI에 전달</h3>
-            <ul class="lines">
-              <li>가명으로 바꾼 답안과 점수</li>
-              <li>이름을 가린 손글씨 답안</li>
-              <li>개인정보를 지운 수정 기록</li>
-            </ul>
-          </div>
+          <dl class="panel compare">
+            <dt>초점을 정하지 않은 세특</dt>
+            <dd class="plain">환경 문제에 관심을 가지고 해결 방안을 제시하는 제안서를 작성하였으며, 논리적으로 사고하는 능력이 돋보임.</dd>
+            <dt>초점을 정한 세특</dt>
+            <dd><mark>급식실의 남은 음식 무게를 일주일 동안 재고 설문을 함께 실시하여</mark>, 원인이 편식이 아니라 양을 조절할 수 없는 배식 방식에 있음을 밝힘.</dd>
+          </dl>
         </div>
-        <p>AI가 명단이나 채점표 원본을 열려고 하면 차단합니다.</p>
-        <p>가명으로 바꿔도 글의 내용으로 학생을 짐작할 수 있습니다.</p>
-      </div>
+      </article>
+
+      <article>
+        <div>
+          <h2>채점은 교사의 권한이자 책임</h2>
+          <p>채점 자료가 없으면 세특을 쓰지 않습니다. 교사가 학생의 글을 읽고 채점한 다음에 초안을 작성합니다.</p>
+        </div>
+        <picture>
+          <source media="(max-width: 640px)" srcset="assets/step-prepare-mobile.png" width="780" height="760">
+          <img src="assets/step-prepare.png" width="1470" height="411" loading="lazy" alt="학생 답안과 채점표 파일을 연결한 준비 화면">
+        </picture>
+      </article>
+
+      <article>
+        <div>
+          <h2>고친 내용을 다음 세특에 반영</h2>
+          <p>초안은 교사가 검토하고 고쳐 확정합니다. 고친 내용은 규칙으로 정리합니다. 교사가 승인한 규칙을 다음 세특에 적용합니다.</p>
+        </div>
+        <dl class="panel compare">
+          <dt>교사가 지운 표현</dt>
+          <dd class="plain"><del>논리적으로 사고하는 능력이 돋보임.</del></dd>
+          <dt>교사가 고친 표현</dt>
+          <dd>설문 결과를 근거로 선택 배식을 제안하고, 배식 시간이 늘어난다는 반론에 답함.</dd>
+          <dt>승인한 규칙</dt>
+          <dd><b>능력을 칭찬하는 말보다 학생이 실제로 한 일을 쓴다.</b></dd>
+        </dl>
+      </article>
+    </section>
+
+    <section class="split frame" id="flow" aria-labelledby="flow-title">
+      <h2 id="flow-title">작업 순서</h2>
+      <ol class="lines">
+        <li>교사가 학생 답안을 읽고 채점</li>
+        <li>준비 화면에서 답안과 채점표 연결</li>
+        <li>인터뷰로 초점과 문체 결정</li>
+        <li>예시 문장 확인 후 전체 초안 작성</li>
+        <li>검수 화면에서 근거를 확인하고 수정</li>
+        <li>확정본을 엑셀로 저장</li>
+      </ol>
     </section>
 
     <section class="split frame" id="start" aria-labelledby="start-title">
