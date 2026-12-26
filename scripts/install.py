@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""세특 하네스 설치·업데이트·삭제 (Claude / ChatGPT의 Codex / Antigravity).
+"""온점 설치·업데이트·삭제 (Claude / ChatGPT의 Codex / Antigravity).
 
 docs/install.cmd와 docs/install.sh가 파이썬과 최신 스킬을 받은 뒤 이 파일을 실행한다.
 
@@ -167,7 +167,7 @@ def install() -> int:
     files, spots, notes, bad = program(), {}, [], 0
     for host in [h for h in HOSTS if used(h)] or list(HOSTS):
         spots.setdefault(spot(host), []).append(host)
-    print(f"세특 하네스 {version(SOURCE)}")
+    print(f"온점 {version(SOURCE)}")
     for target, hosts in spots.items():
         label = ", ".join(HOSTS[h][0] for h in hosts)
         if hands_off(target):

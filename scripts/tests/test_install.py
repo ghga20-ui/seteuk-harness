@@ -105,7 +105,7 @@ def test_old_copy_keeps_its_growth_records(home):
     code, out = run()
     assert code == 0, out
     assert (home / f".{NAME}" / "wiki" / "성장" / "규칙개정.md").read_text(encoding="utf-8") == "예전 기록"
-    assert "세특 하네스" in (old / "SKILL.md").read_text(encoding="utf-8")  # 쓰던 자리를 새것으로 바꾼다
+    assert "# 온점" in (old / "SKILL.md").read_text(encoding="utf-8")  # 쓰던 자리를 새것으로 바꾼다
     assert not (home / ".agents").exists()
 
 

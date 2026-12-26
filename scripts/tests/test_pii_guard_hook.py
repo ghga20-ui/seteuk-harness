@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""세특 하네스 PII 가드 훅 및 pseudonymize 신규 옵션 검증."""
+"""온점 PII 가드 훅 및 pseudonymize 신규 옵션 검증."""
 from __future__ import annotations
 
 import hashlib

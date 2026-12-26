@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""세특 하네스 개인정보 보호 PreToolUse 가드 훅 (Claude Code / Codex / Antigravity 공용).
+"""온점 개인정보 보호 PreToolUse 가드 훅 (Claude Code / Codex / Antigravity 공용).
 
 Claude Code·Codex와 Antigravity의 PreToolUse stdin JSON 형식을 자동 판별해
 학생 실명·학번·매핑·검수본·미검증 검수diff 열람 및 위키 오염을 시스템 레벨에서
@@ -193,7 +193,7 @@ def _activity_root(path: Path) -> Path | None:
 def _active_root(path: Path) -> Path | None:
     """이 경로가 속한 진행 중 세특 활동 폴더를 찾는다.
 
-    세특 하네스가 실행 중일 때만 원본 열람을 차단하고, 파기(destroy) 뒤나
+    온점이 실행 중일 때만 원본 열람을 차단하고, 파기(destroy) 뒤나
     다른 수업·문서 작업에는 영향을 주지 않는다.
     """
     try:
