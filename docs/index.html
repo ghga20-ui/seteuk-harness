@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="수행평가 답안과 채점 결과로 교과 세특 초안을 작성하는 AI 스킬. 문장마다 근거가 된 학생 답안을 표시합니다.">
-  <meta name="theme-color" content="#f5f5f4">
+  <meta name="theme-color" content="#ffffff">
   <title>온점: 근거 있는 세특 초안</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='8' y='8' width='84' height='84' rx='16' fill='%231b1b1a'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23ffdd55'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='8' y='8' width='84' height='84' rx='16' fill='%231a1a1a'/%3E%3Ccircle cx='50' cy='50' r='17' fill='%23ffdf3d'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
   <link rel="stylesheet" href="assets/style.css">
@@ -27,90 +27,140 @@
 
   <main id="main">
     <section class="hero frame" aria-labelledby="hero-title">
-      <h1 id="hero-title">근거 있는 세특 초안</h1>
+      <h1 id="hero-title">근거 있는 세특 초안<span class="dot" aria-hidden="true"></span></h1>
       <p>초안의 문장과 학생 답안을 같은 번호로 연결합니다. 평가와 최종 판단은 교사가 합니다.</p>
       <a class="button" href="#start">설치 방법</a>
-      <figure>
-        <picture>
-          <source media="(max-width: 640px)" srcset="assets/screen-review-mobile.png" width="780" height="1280">
-          <img src="assets/screen-review.png" width="1440" height="720" alt="왼쪽에 학생 답안, 오른쪽에 세특 초안을 두고 같은 번호의 형광펜으로 근거를 연결한 검수 화면">
-        </picture>
-        <figcaption>화면의 이름과 답안은 모두 가상입니다.</figcaption>
-      </figure>
+
+      <div class="review" id="review">
+        <div class="pane answer">
+          <h2>학생 답안</h2>
+          <p>나는 학교 급식실에서 <mark data-n="1" role="button" tabindex="0">일주일 동안 남은 음식의 무게를 재어 보았다</mark>. 하루 평균 38kg이었고 나물 반찬이 나온 날에는 52kg까지 늘었다. 설문을 해 보니 <mark data-n="2" role="button" tabindex="0">양을 조절할 수 없어서라는 답이 61%로 가장 많았다</mark>. 나는 원인이 편식이 아니라 배식 방식에 있다고 생각한다.</p>
+          <p>그래서 밥과 나물을 받을 때 <mark data-n="3" role="button" tabindex="0">조금과 보통 가운데 고르는 선택 배식을 제안한다</mark>. 줄이 길어진다는 반론이 있겠지만, <mark data-n="4" role="button" tabindex="0">배식대를 둘로 나누면 기다리는 시간은 거의 늘지 않는다</mark>.</p>
+        </div>
+        <div class="pane draft">
+          <h2>세특 초안</h2>
+          <p id="draft-text">급식실의 <mark data-n="1" role="button" tabindex="0">남은 음식 무게를 일주일 동안 재고</mark> 설문을 함께 실시하여, 원인이 편식이 아니라 <mark data-n="2" role="button" tabindex="0">양을 조절할 수 없는 배식 방식</mark>에 있음을 밝힘. <mark data-n="3" role="button" tabindex="0">두 가지 양 가운데 고르는 선택 배식을 제안</mark>하고, 배식 시간이 늘어난다는 반론에 <mark data-n="4" role="button" tabindex="0">배식대를 나누는 방법으로 답함</mark>. <span class="orphan" id="orphan">환경 문제에 꾸준히 관심을 기울이며 모둠 토의를 주도함.</span></p>
+          <p class="quote" id="quote" hidden></p>
+          <div class="review-foot">
+            <span class="flag" id="orphan-flag">근거 없음</span>
+            <button class="plain-button" type="button" id="orphan-toggle" data-on="되돌리기" data-off="문장 지우기">문장 지우기</button>
+            <span class="bytes"><b id="draft-bytes">415</b> / 600바이트</span>
+          </div>
+        </div>
+        <svg class="link" aria-hidden="true"><path></path><circle r="5"></circle></svg>
+      </div>
+      <p class="hint">번호를 누르면 근거 답안을 표시합니다. 이름과 답안은 모두 가상입니다.</p>
     </section>
 
     <section class="strengths frame" id="strengths" aria-label="특징">
       <article id="privacy">
-        <div>
+        <div class="lead">
           <h2>이름과 학번을 AI에 보내지 않음</h2>
           <p>이름과 학번 대신 난수 번호를 붙여 작업합니다. 손글씨 답안은 이름을 가린 사본만 보냅니다. 이름은 마지막에 컴퓨터 안에서 스크립트로 합칩니다.</p>
           <p class="small">학생이 쓴 글의 내용은 AI에 전달됩니다.</p>
         </div>
-        <div class="panel">
-          <table>
-            <thead><tr><th scope="col">컴퓨터</th><th scope="col">AI</th><th scope="col">완성본</th></tr></thead>
-            <tbody>
-              <tr><td>10101 강가상</td><td><mark>S-3F7A</mark></td><td>10101 강가상</td></tr>
-              <tr><td>10102 김연습</td><td><mark>S-91C4</mark></td><td>10102 김연습</td></tr>
-              <tr><td>10103 나견본</td><td><mark>S-B07E</mark></td><td>10103 나견본</td></tr>
-            </tbody>
-          </table>
+        <div class="stack">
+          <div class="sheet" id="sheet">
+            <div class="paper">
+              <p class="who"><span>학번 <b>10101</b></span><span>이름 <b>강가상</b></span></p>
+              <p>나는 학교 급식실에서 일주일 동안 남은 음식의 무게를 재어 보았다. 하루 평균 38kg이었고 나물 반찬이 나온 날에는 52kg까지 늘었다.</p>
+              <span class="side">교사가 보는 답안지</span>
+            </div>
+            <div class="paper masked" aria-hidden="true">
+              <p class="who"><span>학번 <b class="black">10101</b></span><span>이름 <b class="black">강가상</b></span></p>
+              <p>나는 학교 급식실에서 일주일 동안 남은 음식의 무게를 재어 보았다. 하루 평균 38kg이었고 나물 반찬이 나온 날에는 52kg까지 늘었다.</p>
+              <span class="side right">AI가 보는 답안지 <mark>S-3F7A</mark></span>
+            </div>
+            <input type="range" min="0" max="100" value="50" aria-label="교사가 보는 답안지와 AI가 보는 답안지 비교">
+            <span class="handle" aria-hidden="true"></span>
+          </div>
+          <p class="hint">손잡이를 좌우로 움직이면 AI가 보는 답안지로 바뀝니다.</p>
+          <div class="panel merge" id="merge">
+            <ul>
+              <li><b data-name="10101 강가상">S-3F7A</b><span>남은 음식의 무게와 설문을 근거로, 급식이 남는 원인이 배식 방식에 있음을 밝힘.</span></li>
+              <li><b data-name="10102 김연습">S-91C4</b><span>쓰레기가 몰린 까닭을 쓰레기통이 없는 버스 정류장에서 찾음.</span></li>
+              <li><b data-name="10103 나견본">S-B07E</b><span>빈 교실에 불이 켜진 횟수를 2주 동안 기록하여 문제를 수치로 드러냄.</span></li>
+            </ul>
+            <button class="button" type="button" aria-pressed="false" data-on="번호로 바꾸기" data-off="이름으로 바꾸기">이름으로 바꾸기</button>
+          </div>
         </div>
       </article>
 
       <article>
-        <div>
+        <div class="lead">
           <h2>인터뷰로 정하는 세특의 초점</h2>
           <p>세특 문장은 어느 채팅창에서나 쉽게 만들 수 있습니다. 온점은 문장을 쓰기 전에 교사에게 먼저 묻습니다. 과제의 맥락, 눈여겨본 점, 원하는 문체를 확인합니다. 이를 바탕으로 학생의 핵심이 드러나는 세특을 씁니다.</p>
         </div>
-        <div class="stack">
-          <div class="panel">
-            <p class="ask">이번 제안서에서 학생 간 차이가 가장 잘 드러나는 부분은 무엇입니까?</p>
-            <ul class="choices">
-              <li class="picked">원인을 자료로 확인한 정도</li>
-              <li>해결 방법의 구체성</li>
-              <li>반론에 답한 정도</li>
-            </ul>
+        <form class="panel interview" id="interview">
+          <fieldset>
+            <legend>이번 제안서에서 학생 간 차이가 가장 잘 드러나는 부분은 무엇입니까?</legend>
+            <label><input type="radio" name="focus" value="1" checked><span>원인을 자료로 확인한 정도</span></label>
+            <label><input type="radio" name="focus" value="2"><span>해결 방법의 구체성</span></label>
+            <label><input type="radio" name="focus" value="3"><span>반론에 답한 정도</span></label>
+          </fieldset>
+          <fieldset class="row">
+            <legend>어떤 문체로 쓰겠습니까?</legend>
+            <label><input type="radio" name="style" value="1"><span>결과를 간결하게</span></label>
+            <label><input type="radio" name="style" value="2" checked><span>과정이 드러나게</span></label>
+          </fieldset>
+          <div class="compare">
+            <h3>초점을 정하지 않은 세특</h3>
+            <p class="plain">환경 문제에 관심을 가지고 해결 방안을 제시하는 제안서를 작성하였으며, 논리적으로 사고하는 능력이 돋보임.</p>
+            <h3>초점을 정한 세특</h3>
+            <div class="answers" aria-live="polite">
+              <p data-key="1-1" hidden>남은 음식의 무게와 설문을 근거로, 급식이 남는 원인이 배식 방식에 있음을 밝힘.</p>
+              <p data-key="1-2">급식실의 남은 음식 무게를 일주일 동안 측정하고 설문을 함께 실시하여, 원인이 편식이 아니라 양을 조절할 수 없는 배식 방식에 있음을 밝힘.</p>
+              <p data-key="2-1" hidden>밥과 나물을 조금과 보통 가운데 고르는 선택 배식을 제안함.</p>
+              <p data-key="2-2" hidden>양을 조절할 수 없다는 설문 결과를 바탕으로, 밥과 나물을 조금과 보통 가운데 고르는 선택 배식을 제안하고 한 달간의 시범 운영을 계획함.</p>
+              <p data-key="3-1" hidden>줄이 길어진다는 반론에 배식대를 둘로 나누는 방법으로 답함.</p>
+              <p data-key="3-2" hidden>선택 배식으로 줄이 길어질 수 있다는 반론을 예상하고, 배식대를 둘로 나누면 기다리는 시간이 거의 늘지 않는다고 답하여 제안을 보완함.</p>
+            </div>
           </div>
-          <dl class="panel compare">
-            <dt>초점을 정하지 않은 세특</dt>
-            <dd class="plain">환경 문제에 관심을 가지고 해결 방안을 제시하는 제안서를 작성하였으며, 논리적으로 사고하는 능력이 돋보임.</dd>
-            <dt>초점을 정한 세특</dt>
-            <dd><mark>급식실의 남은 음식 무게를 일주일 동안 재고 설문을 함께 실시하여</mark>, 원인이 편식이 아니라 양을 조절할 수 없는 배식 방식에 있음을 밝힘.</dd>
-          </dl>
-        </div>
+        </form>
       </article>
 
       <article>
-        <div>
+        <div class="lead">
           <h2>채점은 교사의 권한이자 책임</h2>
           <p>채점 자료가 없으면 세특을 쓰지 않습니다. 교사가 학생의 글을 읽고 채점한 다음에 초안을 작성합니다.</p>
         </div>
-        <picture>
-          <source media="(max-width: 640px)" srcset="assets/step-prepare-mobile.png" width="780" height="760">
-          <img src="assets/step-prepare.png" width="1470" height="411" loading="lazy" alt="학생 답안과 채점표 파일을 연결한 준비 화면">
-        </picture>
+        <div class="panel grading" id="grading">
+          <div class="slots">
+            <div class="slot filled"><span class="file">학생 답안.xlsx</span></div>
+            <div class="slot" id="slot"><span>채점표를 놓는 곳</span></div>
+          </div>
+          <div class="tray"><button class="file" type="button" id="score-file">채점표.xlsx</button></div>
+          <div class="page" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="grading-foot">
+            <span role="status" id="grading-status" data-on="초안 작성 가능" data-off="채점표가 없어 작성할 수 없음">채점표가 없어 작성할 수 없음</span>
+            <button class="plain-button" type="button" id="score-remove" hidden>채점표 빼기</button>
+          </div>
+        </div>
       </article>
 
       <article>
-        <div>
+        <div class="lead">
           <h2>고친 내용을 다음 세특에 반영</h2>
           <p>초안은 교사가 검토하고 고쳐 확정합니다. 고친 내용은 규칙으로 정리합니다. 교사가 승인한 규칙을 다음 세특에 적용합니다.</p>
         </div>
-        <dl class="panel compare">
-          <dt>교사가 지운 표현</dt>
-          <dd class="plain"><del>논리적으로 사고하는 능력이 돋보임.</del></dd>
-          <dt>교사가 고친 표현</dt>
-          <dd>설문 결과를 근거로 선택 배식을 제안하고, 배식 시간이 늘어난다는 반론에 답함.</dd>
-          <dt>승인한 규칙</dt>
-          <dd><b>능력을 칭찬하는 말보다 학생이 실제로 한 일을 쓴다.</b></dd>
-        </dl>
+        <div class="panel rules" id="rules">
+          <div class="rule">
+            <p>능력을 칭찬하는 말보다 학생이 실제로 한 일을 쓴다.</p>
+            <button class="button" type="button" aria-pressed="false" data-on="승인 취소" data-off="규칙 승인">규칙 승인</button>
+          </div>
+          <h3>다음 세특 초안</h3>
+          <ul>
+            <li><span class="before">환경에 대한 관심이 깊고 문제 해결력이 뛰어남.</span><span class="after">쓰레기가 몰린 까닭을 쓰레기통이 없는 버스 정류장에서 찾음.</span></li>
+            <li><span class="before">성실한 태도로 탐구하며 책임감이 돋보임.</span><span class="after">빈 교실에 불이 켜진 횟수를 2주 동안 기록하여 문제를 수치로 드러냄.</span></li>
+            <li><span class="before">논리적으로 사고하는 능력이 우수함.</span><span class="after">학생 80명의 응답과 위험 지점 지도를 모아 우회전 차량이 문제임을 밝힘.</span></li>
+          </ul>
+        </div>
       </article>
     </section>
 
     <section class="split frame" id="flow" aria-labelledby="flow-title">
       <h2 id="flow-title">작업 순서</h2>
-      <ol class="lines">
+      <ol class="track" id="track">
         <li>교사가 학생 답안을 읽고 채점</li>
         <li>준비 화면에서 답안과 채점표 연결</li>
         <li>인터뷰로 초점과 문체 결정</li>
@@ -120,6 +170,33 @@
       </ol>
     </section>
 
+    <section class="screens frame" aria-labelledby="screens-title">
+      <div class="screens-head">
+        <h2 id="screens-title">실제 화면</h2>
+        <div class="tabs" role="tablist" aria-label="화면 선택">
+          <button type="button" role="tab" id="tab-s1" aria-controls="s1" aria-selected="true">준비</button>
+          <button type="button" role="tab" id="tab-s2" aria-controls="s2" aria-selected="false" tabindex="-1">마스킹</button>
+          <button type="button" role="tab" id="tab-s3" aria-controls="s3" aria-selected="false" tabindex="-1">검수</button>
+          <button type="button" role="tab" id="tab-s4" aria-controls="s4" aria-selected="false" tabindex="-1">엑셀</button>
+        </div>
+      </div>
+      <div class="shots" id="shots">
+        <div role="tabpanel" id="s1" aria-labelledby="tab-s1" tabindex="0"><img src="assets/screen-prepare.png" width="1440" height="720" loading="lazy" alt="학생 답안과 채점표 파일을 연결한 준비 화면"></div>
+        <div role="tabpanel" id="s2" aria-labelledby="tab-s2" tabindex="0" hidden><img src="assets/screen-mask.png" width="1440" height="720" loading="lazy" alt="답안지의 이름 칸을 가리고 AI에 보낼 사본을 미리 보는 마스킹 화면"></div>
+        <div role="tabpanel" id="s3" aria-labelledby="tab-s3" tabindex="0" hidden><img src="assets/screen-review-flag.png" width="1440" height="720" loading="lazy" alt="확인할 문장과 승인 단추가 초안 아래에 있는 검수 화면"></div>
+        <div role="tabpanel" id="s4" aria-labelledby="tab-s4" tabindex="0" hidden><img src="assets/screen-excel.png" width="1440" height="686" loading="lazy" alt="학번, 이름, 세특, 바이트 수가 포함된 세특 초안 엑셀"></div>
+      </div>
+    </section>
+  </main>
+
+  <section class="burst" id="burst" aria-labelledby="burst-title">
+    <div class="burst-stage">
+      <div class="burst-fill" aria-hidden="true"></div>
+      <p class="burst-text" id="burst-title">확정은 교사가 합니다<span class="dot" aria-hidden="true"></span></p>
+    </div>
+  </section>
+
+  <div class="finale" id="finale">
     <section class="split frame" id="start" aria-labelledby="start-title">
       <div>
         <h2 id="start-title">설치</h2>
@@ -153,15 +230,15 @@
           <li>문장을 붙여 넣고 명령 실행을 물으면 허용합니다.</li>
           <li>활동 폴더를 열고 새 대화에 <span class="keep"><b>“세특 쓰자”</b>라고</span> 적습니다.</li>
         </ol>
-        <p>자료가 없으면 <span class="keep"><b>“연습용 자료로 세특 써 보자”</b>라고</span> 적어 가상 학생 8명의 자료로 연습합니다.</p>
+        <p>자료가 없으면 <b>“연습용 자료로 세특 써 보자”</b>라고 적어 가상 학생 8명의 자료로 연습합니다.</p>
       </div>
     </section>
-  </main>
 
-  <footer class="frame">
-    <span>온점</span>
-    <a href="https://github.com/ghga20-ui/seteuk-harness">GitHub</a>
-  </footer>
+    <footer class="frame">
+      <span>온점</span>
+      <a href="https://github.com/ghga20-ui/seteuk-harness">GitHub</a>
+    </footer>
+  </div>
 
   <script src="assets/app.js"></script>
 </body>
