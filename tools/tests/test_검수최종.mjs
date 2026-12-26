@@ -1,6 +1,5 @@
 // 검수템플릿.html(최종 검수 화면)의 계산·산출 로직을 DOM 없이 검증한다.
-// 등장인물은 전부 가상이다. 공통 하네스의 reporter·RULES는 그대로 쓰되,
-// 대상 파일이 도구.html이 아니므로 로더는 이 파일 안에 따로 둔다.
+// 등장인물은 전부 가상이다.
 import { readFileSync } from "node:fs";
 import { reporter, RULES } from "./harness.mjs";
 

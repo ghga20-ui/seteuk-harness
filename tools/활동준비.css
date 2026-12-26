@@ -30,7 +30,7 @@ button:disabled{cursor:default;opacity:.45}
 .field::placeholder{color:var(--soft);opacity:1}
 .panel{border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 
-.top{display:flex;align-items:center;gap:10px;padding:0 16px 0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+.top{display:flex;min-height:52px;align-items:center;gap:10px;padding:0 16px 0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
 .top .note{margin-right:auto;color:var(--soft);font-size:14px}
 .top .btn{min-height:36px}
 

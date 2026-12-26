@@ -3,372 +3,166 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="수행평가 답안과 교사의 채점 결과로 교과 세특 초안을 만드는 AI 스킬입니다. 문장마다 학생 답안의 어느 부분을 근거로 썼는지 표시합니다.">
-  <meta name="theme-color" content="#f3f3f1">
-  <title>세특 하네스 — 수행평가 근거로 쓰는 세특 초안</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='14' y='14' width='72' height='72' fill='%23c8371a'/%3E%3C/svg%3E">
+  <meta name="description" content="수행평가 답안과 채점 결과로 교과 세특 초안을 작성하는 AI 스킬. 문장마다 근거가 된 학생 답안을 표시합니다.">
+  <meta name="theme-color" content="#f5f5f4">
+  <title>세특 하네스</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='8' y='8' width='84' height='84' rx='16' fill='%231b1b1a'/%3E%3Crect x='26' y='42' width='48' height='16' fill='%23ffdd55'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
   <a class="skip-link" href="#main">본문으로 바로가기</a>
 
   <header class="site-header">
-    <div class="frame nav-row">
-      <a class="brand" href="#top" aria-label="세특 하네스 처음으로">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span>세특 하네스</span>
-      </a>
-      <nav class="nav-links" aria-label="주요 메뉴">
-        <a href="#flow">작동 방식</a>
-        <a href="#experience">예시</a>
-        <a href="#screens">실제 화면</a>
+    <div class="frame">
+      <a class="brand" href="#main">세특 하네스</a>
+      <nav aria-label="주요 메뉴">
+        <a href="#flow">작업 순서</a>
         <a href="#privacy">개인정보</a>
-        <a href="#start">사용하기</a>
+        <a href="#start">설치</a>
       </nav>
     </div>
   </header>
 
   <main id="main">
-    <section class="hero frame" id="top" aria-labelledby="hero-title">
-      <h1 id="hero-title">
-        <span class="hero-line"><span>수행평가 답안을</span></span>
-        <span class="hero-line"><span>근거로 쓰는</span></span>
-        <span class="hero-line"><span>세특 초안<span class="signal">.</span></span></span>
-      </h1>
-      <div class="hero-side">
-        <p class="hero-summary">수행평가 답안과 교사의 채점 결과로 교과 세특 초안을 만드는 AI 스킬입니다. 문장마다 학생 답안의 어느 부분을 근거로 썼는지 표시합니다.</p>
-        <p class="hero-note">평가와 최종 판단은 교사가 합니다.</p>
-        <div class="hero-actions">
-          <a class="text-action" href="#experience">작성 과정 예시 <span aria-hidden="true">→</span></a>
-          <a class="text-action secondary" href="#start">설치 방법 <span aria-hidden="true">↓</span></a>
-        </div>
-      </div>
-    </section>
-
-    <section class="flow-section" id="flow" aria-labelledby="flow-title">
-      <div class="frame">
-        <div class="section-heading split-heading">
-          <h2 id="flow-title">한 번의 수행 활동, 네 단계</h2>
-          <p>단계를 누르면 교사가 정하는 것과 도구가 하는 일을 볼 수 있습니다.</p>
-        </div>
-
-        <div class="flow-grid" data-accordion>
-          <article class="flow-item">
-            <button class="flow-trigger" type="button" aria-expanded="true" aria-controls="flow-panel-1">
-              <span class="flow-count">첫째</span>
-              <span class="flow-name">자료 연결과 기준 결정</span>
-              <span class="flow-toggle" aria-hidden="true"></span>
-            </button>
-            <div class="flow-panel" id="flow-panel-1">
-              <p>준비 화면에서 답안과 채점표를 연결하고 활동명과 분량을 정합니다. 이어서 대화로 평가 초점을 확정하고, 같은 학생의 예시 문장 2~3개를 비교해 문장 구조를 고릅니다.</p>
-            </div>
-          </article>
-          <article class="flow-item">
-            <button class="flow-trigger" type="button" aria-expanded="false" aria-controls="flow-panel-2">
-              <span class="flow-count">둘째</span>
-              <span class="flow-name">근거가 있는 초안 작성</span>
-              <span class="flow-toggle" aria-hidden="true"></span>
-            </button>
-            <div class="flow-panel" id="flow-panel-2" hidden>
-              <p>학생 답안에서 근거를 찾아 5명 안팎씩 작성합니다. 표현의 강도는 교사의 채점 결과를 따르고, 자료에 없는 성장이나 태도는 적지 않습니다. 중간에 멈추면 남은 학생부터 이어서 씁니다.</p>
-            </div>
-          </article>
-          <article class="flow-item">
-            <button class="flow-trigger" type="button" aria-expanded="false" aria-controls="flow-panel-3">
-              <span class="flow-count">셋째</span>
-              <span class="flow-name">교사 검수</span>
-              <span class="flow-toggle" aria-hidden="true"></span>
-            </button>
-            <div class="flow-panel" id="flow-panel-3" hidden>
-              <p>답안과 초안을 나란히 놓고 같은 번호로 근거를 연결합니다. 근거를 찾지 못한 문장과 짧은 답안은 우선 검수로 표시합니다. 고친 내용은 자동으로 저장됩니다.</p>
-            </div>
-          </article>
-          <article class="flow-item">
-            <button class="flow-trigger" type="button" aria-expanded="false" aria-controls="flow-panel-4">
-              <span class="flow-count">넷째</span>
-              <span class="flow-name">작성 규칙 저장</span>
-              <span class="flow-toggle" aria-hidden="true"></span>
-            </button>
-            <div class="flow-panel" id="flow-panel-4" hidden>
-              <p>교사가 고친 내용에서 되풀이되는 방식을 찾아 규칙 후보로 제안합니다. 교사가 승인한 규칙만 다음 활동에 적용합니다.</p>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <aside class="privacy-ribbon" aria-label="개인정보 보호 핵심 안내">
-      <div class="frame ribbon-inner">
-        <span class="privacy-symbol" aria-hidden="true"></span>
-        <p><strong>이름과 학번은 컴퓨터 안에만 둡니다.</strong> AI는 이름 대신 가명을 보고, 실명이 든 검수 파일은 열지 않습니다.</p>
-        <a href="#privacy">개인정보 처리 방식 <span aria-hidden="true">→</span></a>
-      </div>
-    </aside>
-
-    <section class="experience" id="experience" aria-labelledby="experience-title">
-      <div class="frame">
-        <div class="section-heading split-heading experience-heading">
-          <h2 id="experience-title">예시로 보는 작성 과정</h2>
-          <p>소개를 위해 만든 가상 사례입니다. 실제 학생의 글이나 교과서 작품의 문장은 쓰지 않았습니다.</p>
-        </div>
-
-        <article class="scene scene-interview" aria-labelledby="scene-interview-title">
-          <div class="scene-copy">
-            <h3 id="scene-interview-title">작성 기준은 교사가 결정</h3>
-            <p>채점 결과가 없으면 시작하지 않습니다. 채점표와 활동 자료로 알 수 없는 것만 한 번에 하나씩 묻습니다.</p>
-            <ul class="scene-points">
-              <li>질문마다 선택지와 추천 이유 제시</li>
-              <li>같은 학생의 예시 문장으로 구조 비교</li>
-              <li>다른 학생 1~2명에게 적용해 본 뒤 전체 작성</li>
-            </ul>
-          </div>
-          <div class="interview-demo" aria-label="작성 기준 인터뷰 체험">
-            <div class="demo-topline">
-              <span>소설 비평 쓰기 · 평가 초점</span>
-              <span class="demo-state">예시 질문</span>
-            </div>
-            <div class="interview-card" aria-live="polite">
-              <p class="interview-question">이번 비평 쓰기에서 학생 간 차이가 가장 잘 드러나는 부분은 무엇입니까?</p>
-              <p class="interview-help">채점표의 '근거 활용' 점수 차이가 가장 커서 첫째 항목을 추천합니다.</p>
-              <div class="choice-list" role="group" aria-label="평가 초점 선택">
-                <button type="button" class="choice is-selected" aria-pressed="true" data-choice="장면을 근거로 해석을 뒷받침한 정도">장면을 근거로 해석을 뒷받침한 정도</button>
-                <button type="button" class="choice" aria-pressed="false" data-choice="자신만의 관점을 세운 정도">자신만의 관점을 세운 정도</button>
-                <button type="button" class="choice" aria-pressed="false" data-choice="글의 짜임">글의 짜임</button>
-              </div>
-            </div>
-            <div class="interview-summary">
-              <span>지금까지 정한 기준</span>
-              <dl>
-                <div><dt>활동</dt><dd>소설 비평 쓰기</dd></div>
-                <div><dt>분량</dt><dd>목표 450바이트 · 최대 600바이트</dd></div>
-                <div><dt>평가 초점</dt><dd id="selected-focus">장면을 근거로 해석을 뒷받침한 정도</dd></div>
-              </dl>
-            </div>
-          </div>
-        </article>
-
-        <article class="scene scene-evidence" aria-labelledby="scene-evidence-title">
-          <div class="scene-copy">
-            <h3 id="scene-evidence-title">문장과 근거를 같은 번호로 연결</h3>
-            <p>번호를 누르면 답안의 어느 부분이 세특 문장에 반영되었는지 볼 수 있습니다.</p>
-            <div class="evidence-controls" role="group" aria-label="근거 연결 선택">
-              <button type="button" class="evidence-button is-active" data-pair="1" aria-pressed="true">근거 1</button>
-              <button type="button" class="evidence-button" data-pair="2" aria-pressed="false">근거 2</button>
-              <button type="button" class="evidence-button" data-pair="all" aria-pressed="false">모두 보기</button>
-            </div>
-          </div>
-          <div class="evidence-demo">
-            <div class="review-head">
-              <div>
-                <strong>가상 학생 7번</strong>
-                <span>소설 비평 쓰기</span>
-              </div>
-              <span class="review-status">근거 2개 확인</span>
-            </div>
-            <div class="review-columns">
-              <section class="reading-panel" aria-labelledby="source-panel-title">
-                <div class="panel-caption" id="source-panel-title">학생 비평문</div>
-                <p>주인공이 매일 닫힌 도서관의 유리창을 닦는 행동은 <mark data-pair-mark="1"><span>1</span>자신이 바꿀 수 없는 현실에서도 작은 질서를 만들려는 태도</mark>를 보여 준다. 결말에서 창문을 닦지 않고 운동장으로 나가는 장면은 <mark data-pair-mark="2"><span>2</span>타인과 함께 문제를 해결하려는 선택</mark>으로 해석했다.</p>
-              </section>
-              <section class="draft-panel" aria-labelledby="draft-panel-title">
-                <div class="panel-caption" id="draft-panel-title">세특 초안</div>
-                <p>소설 비평 쓰기에서 반복되는 행동과 결말의 변화를 연결하여 인물의 태도 전환을 해석함. 유리창을 닦던 행동을 <mark data-pair-mark="1"><span>1</span>현실 속 작은 질서를 만들려는 시도</mark>로 보고, 마지막에 운동장으로 나가는 장면을 <mark data-pair-mark="2"><span>2</span>공동 해결을 향한 선택</mark>으로 설명하는 등 장면 간 의미를 논리적으로 연결함.</p>
-              </section>
-            </div>
-          </div>
-        </article>
-
-        <article class="scene scene-growth" aria-labelledby="scene-growth-title">
-          <div class="scene-copy">
-            <h3 id="scene-growth-title">승인한 규칙만 다음 활동에 적용</h3>
-            <p>AI 모델을 학습시키는 기능이 아닙니다. 교사가 여러 번 비슷하게 고친 부분을 규칙 후보로 정리하고, 승인한 규칙만 기록합니다.</p>
-          </div>
-          <div class="growth-demo">
-            <div class="edit-comparison">
-              <div class="edit-row removed">
-                <span>교사가 지운 표현</span>
-                <p>작품을 깊이 있게 이해하고 탁월한 비평 능력을 보임.</p>
-              </div>
-              <div class="edit-row added">
-                <span>교사가 남긴 표현</span>
-                <p>반복 장면과 결말의 변화를 연결해 인물의 선택이 달라지는 과정을 해석함.</p>
-              </div>
-            </div>
-            <div class="rule-candidate">
-              <div>
-                <span>작성 규칙 후보</span>
-                <strong>추상적인 평가보다 학생이 실제로 연결하고 해석한 과정을 먼저 쓴다.</strong>
-              </div>
-              <button type="button" id="approve-rule" aria-pressed="false">규칙 승인</button>
-            </div>
-            <div class="next-draft" aria-live="polite">
-              <span>다음 시 비평 활동의 초안</span>
-              <p id="next-draft-text" data-before="작품을 깊이 있게 감상하고 뛰어난 분석 능력을 보임." data-after="반복되는 시어와 화자의 시선 변화를 연결해 정서가 달라지는 과정을 해석함.">작품을 깊이 있게 감상하고 뛰어난 분석 능력을 보임.</p>
-              <small id="next-draft-note">규칙을 승인하면 문장이 어떻게 달라지는지 볼 수 있습니다.</small>
-            </div>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section class="screens" id="screens" aria-labelledby="screens-title">
-      <div class="frame">
-        <div class="section-heading split-heading">
-          <h2 id="screens-title">실제 화면</h2>
-          <p>저장소에 들어 있는 연습용 자료로 실행한 화면입니다. 이름과 답안은 모두 가상으로 작성한 것입니다.</p>
-        </div>
-        <figure class="screen-figure">
+    <section class="hero frame" aria-labelledby="hero-title">
+      <h1 id="hero-title">수행평가 답안을 근거로 쓰는 세특 초안</h1>
+      <p>초안의 문장과 학생 답안을 같은 번호로 연결합니다. 평가와 최종 판단은 교사가 합니다.</p>
+      <a class="button" href="#start">설치 방법</a>
+      <figure>
+        <picture>
+          <source media="(max-width: 640px)" srcset="assets/screen-review-mobile.png" width="780" height="1280">
           <img src="assets/screen-review.png" width="1440" height="720" alt="왼쪽에 학생 답안, 오른쪽에 세특 초안을 두고 같은 번호의 형광펜으로 근거를 연결한 검수 화면">
-          <figcaption>검수 화면. 답안과 초안을 나란히 보며 고칩니다.</figcaption>
-        </figure>
-        <div class="screen-pair">
-          <figure class="screen-figure">
-            <img src="assets/screen-prepare.png" width="1440" height="720" alt="학생 답안과 채점표 파일을 연결한 준비 화면">
-            <figcaption>준비 화면. 답안과 채점표를 연결합니다.</figcaption>
-          </figure>
-          <figure class="screen-figure">
-            <img src="assets/screen-excel.png" width="1440" height="686" alt="학번, 이름, 세특, 바이트수, 비고 열이 있는 세특 초안 엑셀">
-            <figcaption>완성된 엑셀 파일. 반마다 시트가 하나씩 있고 바이트 수가 자동으로 계산됩니다.</figcaption>
-          </figure>
-        </div>
-      </div>
+        </picture>
+        <figcaption>화면의 이름과 답안은 모두 가상입니다.</figcaption>
+      </figure>
     </section>
 
-    <section class="teacher-needs" aria-labelledby="needs-title">
-      <div class="frame">
-        <div class="section-heading split-heading">
-          <h2 id="needs-title">교사의 걱정과 대응 방법</h2>
-          <p>잘못된 문장이 학교생활기록부에 그대로 들어가지 않도록 하는 데 초점을 두었습니다.</p>
-        </div>
-        <div class="needs-list">
-          <div class="need-row"><strong>학생마다 근거를 다시 찾기 어렵다</strong><p>답안과 세특 문장을 같은 번호로 연결합니다.</p></div>
-          <div class="need-row"><strong>AI가 평가까지 대신할까 걱정된다</strong><p>채점 결과가 없으면 작성을 시작하지 않습니다.</p></div>
-          <div class="need-row"><strong>초안이 교사의 문체와 맞지 않는다</strong><p>교사가 승인한 수정 방식을 다음 활동에 적용합니다.</p></div>
-          <div class="need-row"><strong>모든 학생을 꼼꼼히 볼 시간이 부족하다</strong><p>먼저 볼 학생과 그 이유를 표시합니다.</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="subjects" aria-labelledby="subjects-title">
-      <div class="frame">
-        <div class="subjects-intro">
-          <h2 id="subjects-title">과목에 맞는 근거 확인</h2>
-          <p>학생의 글이나 교사의 관찰 기록이 있는 활동이면 과목에 관계없이 쓸 수 있습니다.</p>
-        </div>
-        <div class="subject-tabs" role="tablist" aria-label="과목별 살펴보는 근거">
-          <button id="subject-tab-korean" type="button" role="tab" aria-selected="true" aria-controls="subject-panel" data-subject="국어">국어</button>
-          <button id="subject-tab-math" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="수학">수학</button>
-          <button id="subject-tab-science" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="과학">과학</button>
-          <button id="subject-tab-social" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="사회">사회</button>
-          <button id="subject-tab-info" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="정보">정보</button>
-          <button id="subject-tab-arts" type="button" role="tab" aria-selected="false" aria-controls="subject-panel" data-subject="예체능">예체능</button>
-        </div>
-        <div class="subject-panel" id="subject-panel" role="tabpanel" aria-labelledby="subject-tab-korean" tabindex="0">
-          <strong id="subject-name">국어에서 살펴보는 것</strong>
-          <p id="subject-description">관점 선택, 근거 활용, 해석의 연결, 글의 구성과 수정 과정을 살펴봅니다.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="boundaries" aria-labelledby="boundaries-title">
-      <div class="frame boundary-grid">
-        <div class="boundary-title">
-          <h2 id="boundaries-title">하지 않는 일</h2>
-          <p>아래 다섯 가지는 요청해도 하지 않습니다.</p>
-        </div>
-        <ul class="boundary-list">
-          <li><span>평가 위임</span><strong>AI가 학생을 새로 평가하지 않습니다.</strong></li>
-          <li><span>내용 창작</span><strong>학생 자료에 없는 활동과 성장을 만들어내지 않습니다.</strong></li>
-          <li><span>학기 합성</span><strong>여러 수행평가를 합쳐 한 학기 세특을 완성하지 않습니다.</strong></li>
-          <li><span>자동 확정</span><strong>교사의 검수 없이 학교 기록에 넣을 문장으로 취급하지 않습니다.</strong></li>
-          <li><span>무리한 해석</span><strong>확인할 글이나 관찰 기록이 없는 실기 활동을 억지로 해석하지 않습니다.</strong></li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="privacy-detail" id="privacy" aria-labelledby="privacy-title">
-      <div class="frame">
-        <div class="section-heading split-heading">
-          <h2 id="privacy-title">컴퓨터에만 두는 것과 AI가 보는 것</h2>
-          <p>가명 처리는 위험을 줄일 뿐 완전한 익명화를 보장하지 않습니다. 이름이 없어도 글의 내용만으로 누구인지 짐작할 수 있는 경우가 있습니다.</p>
-        </div>
-        <div class="privacy-columns">
-          <section>
-            <h3><span class="local-dot" aria-hidden="true"></span>이 컴퓨터에만 두는 것</h3>
-            <ul>
-              <li>학생 이름과 학번이 있는 명단</li>
-              <li>채점표와 점수 원본</li>
-              <li>실명이 들어 있는 검수 화면</li>
-              <li>교사가 보관하는 실명 검수본</li>
-            </ul>
-          </section>
-          <section>
-            <h3><span class="ai-dot" aria-hidden="true"></span>AI가 보는 것</h3>
-            <ul>
-              <li>이름 대신 S-3F7A 같은 가명이 붙은 학생의 글</li>
-              <li>이름을 가명으로 바꾼 점수와 관찰 기록</li>
-              <li>문장의 근거와 확인 상태</li>
-              <li>개인정보 검사를 통과한 수정 기록</li>
-            </ul>
-          </section>
-        </div>
-        <p class="privacy-caution"><strong>개인정보 차단 훅</strong> AI가 명단이나 채점표 원본을 열려고 하면 차단합니다. 스킬을 시작할 때마다 가상 명단으로 차단 여부를 확인하고, 훅이 꺼져 있으면 실행을 멈춥니다.</p>
-        <p class="privacy-caution"><strong>손글씨 답안</strong> 이름 칸을 가린 사본을 교사가 확인한 뒤에만 AI가 글로 옮깁니다. 읽지 못한 글자는 <span class="nowrap">[?]로</span> 남깁니다.</p>
-      </div>
-    </section>
-
-    <section class="start" id="start" aria-labelledby="start-title">
-      <div class="frame start-grid">
-        <div class="start-copy">
-          <h2 id="start-title">설치와 첫 실행</h2>
-          <p>컴퓨터에 설치한 앱의 대화창에 문장 하나를 붙여 넣으면 AI가 설치합니다. 한 앱에서 설치하면 컴퓨터에 있는 나머지 앱에도 함께 설치됩니다.</p>
-          <p class="support-note">웹사이트와 휴대전화에는 설치할 수 없습니다.</p>
-        </div>
-        <div class="install-panel">
-          <div class="agent-tabs" role="tablist" aria-label="사용 환경 선택">
-            <button id="agent-tab-claude" type="button" role="tab" aria-selected="true" aria-controls="install-panel" data-agent="Claude">Claude</button>
-            <button id="agent-tab-codex" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="ChatGPT">ChatGPT</button>
-            <button id="agent-tab-antigravity" type="button" role="tab" aria-selected="false" aria-controls="install-panel" data-agent="Antigravity">Antigravity</button>
+    <section class="flow frame" id="flow" aria-labelledby="flow-title">
+      <h2 id="flow-title">작업 순서</h2>
+      <ol>
+        <li>
+          <div>
+            <h3>자료 연결</h3>
+            <p>답안과 채점표를 연결하고 분량을 정합니다. 학생의 글이나 관찰 기록이 있으면 과목에 관계없이 사용할 수 있습니다.</p>
           </div>
-          <div class="install-body" id="install-panel" role="tabpanel" aria-labelledby="agent-tab-claude" tabindex="0">
-            <div class="install-meta">
-              <strong id="agent-name">Claude에서 설치하기</strong>
-              <span>설치 시간 약 1분</span>
-            </div>
-            <div class="copy-box">
-              <code id="install-prompt">https://ghga20-ui.github.io/seteuk-harness/install.md 를 읽고 세특 하네스를 설치해 줘.</code>
-              <button type="button" id="copy-install">설치 문장 복사</button>
-            </div>
-            <p class="copy-status" id="copy-status" aria-live="polite"></p>
-            <ol class="agent-steps" data-agent-step="Claude">
-              <li>Claude 앱에서 <b>Code</b> 탭을 엽니다. 유료 요금제가 필요합니다.</li>
-              <li>복사한 설치 문장을 붙여 넣습니다. 명령 실행을 허용할지 물으면 허용합니다.</li>
-              <li>활동 폴더를 열고 새 대화에 “세특 쓰자”라고 적습니다.</li>
-            </ol>
-            <ol class="agent-steps" data-agent-step="ChatGPT" hidden>
-              <li>ChatGPT 앱의 왼쪽 메뉴에서 <b>Codex</b>를 엽니다.</li>
-              <li>복사한 설치 문장을 붙여 넣습니다. 명령 실행을 허용할지 물으면 허용합니다.</li>
-              <li>앱을 다시 시작하고 <b>설정 &gt; Hooks</b>에서 <b>pii_guard_hook.py</b>를 승인합니다(처음 한 번만).</li>
-              <li>활동 폴더를 열고 새 대화에 “세특 쓰자”라고 적습니다.</li>
-            </ol>
-            <ol class="agent-steps" data-agent-step="Antigravity" hidden>
-              <li>Antigravity 앱에서 새 대화를 엽니다.</li>
-              <li>복사한 설치 문장을 붙여 넣습니다. 명령 실행을 허용할지 물으면 허용합니다.</li>
-              <li>활동 폴더를 열고 새 대화에 “세특 쓰자”라고 적습니다.</li>
-            </ol>
-            <p>활동 자료가 없으면 새 폴더를 열고 새 대화에 “연습용 자료로 세특 써 보자”라고 적습니다. 가상 학생 8명의 자료로 전체 과정을 볼 수 있습니다.</p>
-            <a class="github-link" href="https://github.com/ghga20-ui/seteuk-harness" target="_blank" rel="noreferrer">GitHub에서 자세히 보기 <span aria-hidden="true">↗</span></a>
+          <picture>
+            <source media="(max-width: 640px)" srcset="assets/step-prepare-mobile.png" width="780" height="760">
+            <img src="assets/step-prepare.png" width="1470" height="411" loading="lazy" alt="학생 답안과 채점표 파일을 연결한 준비 화면">
+          </picture>
+        </li>
+        <li>
+          <div>
+            <h3>기준 결정과 초안 작성</h3>
+            <p>몇 가지 질문에 답하고 예시 문장을 고르면 그 기준으로 전체 초안을 작성합니다.</p>
+          </div>
+          <div class="question">
+            <p>이번 제안서에서 학생 간 차이가 가장 잘 드러나는 부분은 무엇입니까?</p>
+            <ul>
+              <li class="picked">원인을 자료로 확인한 정도</li>
+              <li>해결 방법의 구체성</li>
+              <li>반론에 답한 정도</li>
+            </ul>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>교사 검수</h3>
+            <p>근거를 찾지 못한 문장부터 확인해 승인하거나 고칩니다.</p>
+          </div>
+          <picture>
+            <source media="(max-width: 640px)" srcset="assets/step-review-mobile.png" width="780" height="1040">
+            <img src="assets/step-review.png" width="1470" height="1005" loading="lazy" alt="확인할 문장과 승인 단추가 초안 아래에 있는 검수 화면">
+          </picture>
+        </li>
+        <li>
+          <div>
+            <h3>엑셀로 저장</h3>
+            <p>반마다 시트를 나누고 바이트 수를 계산합니다. 교사가 승인한 수정 방식은 다음 활동에도 적용합니다.</p>
+          </div>
+          <img class="sheet" src="assets/screen-excel.png" width="1440" height="686" loading="lazy" alt="학번, 이름, 세특, 바이트 수가 포함된 세특 초안 엑셀">
+        </li>
+      </ol>
+    </section>
+
+    <section class="split frame" aria-labelledby="limits-title">
+      <h2 id="limits-title">하지 않는 일</h2>
+      <ul class="lines">
+        <li>채점 결과 없이 초안 작성</li>
+        <li>학생 자료에 없는 활동이나 성장 추가</li>
+        <li>여러 수행평가를 합친 한 학기 세특 작성</li>
+        <li>교사 검수 없이 확정</li>
+      </ul>
+    </section>
+
+    <section class="split frame" id="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">개인정보</h2>
+      <div>
+        <div class="pair">
+          <div>
+            <h3>컴퓨터에만 보관</h3>
+            <ul class="lines">
+              <li>이름과 학번</li>
+              <li>채점표 원본</li>
+              <li>실명이 있는 검수 화면</li>
+            </ul>
+          </div>
+          <div>
+            <h3>AI에 전달</h3>
+            <ul class="lines">
+              <li>가명으로 바꾼 답안과 점수</li>
+              <li>이름을 가린 손글씨 답안</li>
+              <li>개인정보를 지운 수정 기록</li>
+            </ul>
           </div>
         </div>
+        <p>AI가 명단이나 채점표 원본을 열려고 하면 차단합니다.</p>
+        <p>가명으로 바꿔도 글의 내용으로 학생을 짐작할 수 있습니다.</p>
+      </div>
+    </section>
+
+    <section class="split frame" id="start" aria-labelledby="start-title">
+      <div>
+        <h2 id="start-title">설치</h2>
+        <p>컴퓨터용 앱에만 설치할 수 있습니다.</p>
+      </div>
+      <div>
+        <p>사용하는 앱의 대화창에 아래 문장을 붙여 넣으면 컴퓨터의 다른 앱에도 함께 설치됩니다.</p>
+        <div class="copy">
+          <code id="install-prompt">https://ghga20-ui.github.io/seteuk-harness/install.md 를 읽고 세특 하네스를 설치해 줘.</code>
+          <button class="button" type="button" id="copy-install">문장 복사</button>
+        </div>
+        <p class="copy-status" id="copy-status" role="status"></p>
+        <div class="tabs" role="tablist" aria-label="사용하는 앱">
+          <button type="button" role="tab" id="tab-claude" aria-controls="steps-claude" aria-selected="true">Claude</button>
+          <button type="button" role="tab" id="tab-chatgpt" aria-controls="steps-chatgpt" aria-selected="false" tabindex="-1">ChatGPT</button>
+          <button type="button" role="tab" id="tab-antigravity" aria-controls="steps-antigravity" aria-selected="false" tabindex="-1">Antigravity</button>
+        </div>
+        <ol class="steps" role="tabpanel" id="steps-claude" aria-labelledby="tab-claude">
+          <li>Claude 앱에서 <b>Code</b> 탭을 엽니다(유료 요금제 필요).</li>
+          <li>문장을 붙여 넣고 명령 실행을 물으면 허용합니다.</li>
+          <li>활동 폴더를 열고 새 대화에 <span class="keep"><b>“세특 쓰자”</b>라고</span> 적습니다.</li>
+        </ol>
+        <ol class="steps" role="tabpanel" id="steps-chatgpt" aria-labelledby="tab-chatgpt" hidden>
+          <li>ChatGPT 앱의 왼쪽 메뉴에서 <b>Codex</b>를 엽니다.</li>
+          <li>문장을 붙여 넣고 명령 실행을 물으면 허용합니다.</li>
+          <li>앱을 다시 시작하고 <b>설정 &gt; Hooks</b>에서 <b>pii_guard_hook.py</b>를 처음 한 번만 승인합니다.</li>
+          <li>활동 폴더를 열고 새 대화에 <span class="keep"><b>“세특 쓰자”</b>라고</span> 적습니다.</li>
+        </ol>
+        <ol class="steps" role="tabpanel" id="steps-antigravity" aria-labelledby="tab-antigravity" hidden>
+          <li>Antigravity 앱에서 새 대화를 엽니다.</li>
+          <li>문장을 붙여 넣고 명령 실행을 물으면 허용합니다.</li>
+          <li>활동 폴더를 열고 새 대화에 <span class="keep"><b>“세특 쓰자”</b>라고</span> 적습니다.</li>
+        </ol>
+        <p>자료가 없으면 <span class="keep"><b>“연습용 자료로 세특 써 보자”</b>라고</span> 적어 가상 학생 8명의 자료로 연습합니다.</p>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="frame footer-row">
-      <span>세특 하네스 · 수행평가 근거로 쓰는 세특 초안</span>
-      <span>평가와 최종 판단은 교사가 합니다.</span>
-    </div>
+  <footer class="frame">
+    <span>세특 하네스</span>
+    <a href="https://github.com/ghga20-ui/seteuk-harness">GitHub</a>
   </footer>
 
   <script src="assets/app.js"></script>
