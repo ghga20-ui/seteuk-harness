@@ -334,3 +334,55 @@ def test_inline_code_cannot_open_active_answers(tmp_path):
                 "py -c \"from pathlib import Path; print(list(Path('.').iterdir()))\""):
         assert _denied(sh(cmd)), cmd
     assert not _denied(sh("py -c \"import json; print(json.load(open('세특 결과/작업파일/토큰본.json')))\""))
+
+
+def _started_activity(tmp_path):
+    act = tmp_path / "활동"
+    work = act / "세특 결과" / "작업파일"
+    work.mkdir(parents=True)
+    for name in ("독서 답안.xlsx", "학습 활동지.hwpx", "평가 문항.docx", "수업 안내.pdf",
+                 "나중에 넣은 자료.pdf", "응답.html"):
+        (act / name).write_text("x", encoding="utf-8")
+    (work / "토큰본.json").write_text("{}", encoding="utf-8")
+    (work / pii_guard_hook.ACTIVITY_MARKER).write_text("{}", encoding="utf-8")
+    return act, work
+
+
+def test_worksheet_like_names_are_not_assumed_safe(tmp_path):
+    act, work = _started_activity(tmp_path)
+
+    def denied(name):
+        return _denied({"tool_name": "Read", "tool_input": {"file_path": str(act / name)}})
+
+    for name in ("학습 활동지.hwpx", "평가 문항.docx", "응답.html", "독서 답안.xlsx"):
+        assert denied(name), name
+    assert not denied("수업 안내.pdf")
+
+    # 준비가 끝나면 교사가 '참고'로 정한 파일이 열린다. 역할이 없는 파일은 그대로 막는다.
+    (work / pii_guard_hook.LOCAL_MANIFEST).write_text(json.dumps({"자료배정": [
+        {"경로": ["학습 활동지.hwpx"], "roles": ["reference"]},
+        {"경로": ["수업 안내.pdf"], "roles": ["answer"]},
+        {"경로": ["평가 문항.docx"], "roles": []},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    assert not denied("학습 활동지.hwpx")
+    for name in ("수업 안내.pdf", "평가 문항.docx", "나중에 넣은 자료.pdf"):
+        assert denied(name), name
+
+
+def test_shell_detours_are_blocked(tmp_path):
+    act, _work = _started_activity(tmp_path)
+    outside = tmp_path / "밖"
+    outside.mkdir()
+    out = outside.as_posix()
+
+    def sh(cmd):
+        return {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(act)}
+
+    for cmd in ("cmd /c dir", 'cmd.exe /c "dir /b"', "bash -c 'ls'", "(Get-ChildItem).Name", "$x = gci; $x",
+                'powershell -NoProfile -Command "Get-ChildItem"',
+                f'cp "독서 답안.xlsx" "{out}"', f'Copy-Item "독서 답안.xlsx" -Destination "{out}"',
+                f'mv *.xlsx "{out}/"', 'python scripts/extract_sources.py "독서 답안.xlsx"'):
+        assert _denied(sh(cmd)), cmd
+    for cmd in (f'cp "세특 결과/작업파일/토큰본.json" "{out}"', 'mv "독서 답안.xlsx" "2반 답안.xlsx"',
+                f'cp "{out}/x.txt" .', "cmd /c ver"):
+        assert not _denied(sh(cmd)), cmd

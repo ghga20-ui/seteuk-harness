@@ -204,6 +204,7 @@
     };
     file.addEventListener("pointerdown", (e) => {
       if (box.classList.contains("ready") || e.button) return;
+      file.getAnimations().forEach((x) => x.cancel()); // 움직이는 중에 잡아도 손을 따라오게 한다
       start = [e.clientX, e.clientY]; moved = false;
       file.setPointerCapture(e.pointerId);
     });

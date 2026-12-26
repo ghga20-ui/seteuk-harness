@@ -35,14 +35,17 @@ python scripts/prepare_activity.py sync-roster --activity "<활동폴더>"
 python scripts/prepare_activity.py tokenize-answers --activity "<활동폴더>"
 python scripts/prepare_activity.py tokenize-score --activity "<활동폴더>" --column "<총점열>"
 python scripts/prepare_activity.py tokenize-memo --activity "<활동폴더>" --column "<메모열>"
+python scripts/prepare_activity.py check-names --activity "<활동폴더>"
+python scripts/prepare_activity.py check-names --activity "<활동폴더>" --hide "<번호들>"
 python scripts/prepare_activity.py serve-mask --activity "<활동폴더>"
 python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --preview
 python scripts/prepare_activity.py mask-pages --activity "<활동폴더>" --mask-box "0.0,0.0,1.0,0.14" --pages-per-student 1
 python scripts/prepare_activity.py merge-transcriptions --activity "<활동폴더>" --input "<전사1.json>" --input "<전사2.json>"
 ```
 
-스캔·사진 답안은 `serve-mask` → 전사 → `merge-transcriptions` 순서로 처리한다. `mask-pages`는 화면을 열 수 없을 때만 쓴다(학생별 쪽 수가 모두 같아야 하고 이름 칸만 가린다).
+스캔·사진 답안은 `serve-mask` → 전사 → `merge-transcriptions` 순서로 처리한다. `mask-pages`는 화면을 열 수 없을 때만 쓴다(학생별 쪽 수가 모두 같아야 하고 이름·학번 칸만 가린다).
 
+- `check-names`: `하늘`처럼 흔한 낱말과 같은 이름은 사람인지 알 수 없어 자동으로 가리지 않는다. 토큰화 결과에 `이름확인필요`가 있으면 실행한다. `<결과>/확인_이름.html`이 만들어지면 교사에게 열어 보게 하고, 이름인 번호를 받아 `--hide 2,5`(모두면 `--hide all`)로 가린다. 이름이 없다고 하면 그대로 진행한다. 화면은 실명이 있으므로 에이전트가 열지 않는다.
 - `serve-mask`: 교사가 답안지 모양과 쪽별 학생을 확정하는 로컬 화면이다. 교사가 확정하거나 취소하면 명령이 끝난다. 다시 확정하면 앞서 만든 사본은 새 사본으로 바뀌므로 전사도 다시 한다. 양식 이름과 칸 좌표는 `~/.seteuk-harness/답안지양식.json`에 저장되어 다른 활동에서도 쓸 수 있다(학생 정보는 담지 않는다).
 - 전사: [전사 지침](transcription-guide.md)의 안내문과 출력 형식을 쓴다.
 - `merge-transcriptions`: 한 학생의 쪽을 번호순으로 잇는다. 같은 쪽의 글이 서로 다르거나 여러 쪽인데 `쪽`이 없으면 멈춘다. 전사에 없는 학생의 기존 `토큰본.json` 항목(타자 답안 등)은 그대로 둔다.
@@ -77,7 +80,15 @@ python scripts/pseudonymize.py finalize "<의미검수병합초안.json>" --rost
 python scripts/verify_seteuk.py "<작업>/실명초안.json" --profile "<작업>/활동프로파일.json" --roster "<작업>/명렬.json" --mapping "<작업>/매핑.json" --submitted "<작업>/매핑.json" --expected-count <확정인원> --save "<결과>"
 ```
 
-`--memos`는 관찰메모를 쓰는 활동에서만 붙인다. 검증기는 짝의 `세특` 구절이 본문에, `원문` 구절이 `출처`가 가리키는 자료에 실제로 있는지 대조한다(띄어쓰기 차이는 무시). 없으면 `PAIR_NOT_IN_DRAFT`·`PAIR_NOT_IN_SOURCE` FAIL이다. 채점표가 출처인 짝처럼 대조할 자료가 없으면 `PAIR_SOURCE_UNCHECKED` WARN으로 남는다. `--save`는 의미검수 결과의 완결성을 항상 함께 검사한다.
+`--memos`는 관찰메모를 쓰는 활동에서만 붙인다. 검증기는 짝의 `세특` 구절이 본문에, `원문` 구절이 `출처`가 가리키는 자료에 실제로 있는지 대조한다(띄어쓰기 차이는 무시). 없으면 `PAIR_NOT_IN_DRAFT`·`PAIR_NOT_IN_SOURCE`, 구절이 네 글자보다 짧으면 `PAIR_TOO_SHORT`, 짝도 `짝없음`도 걸리지 않은 문장이 있으면 `UNPAIRED_SENTENCE` FAIL이다. 채점표가 출처인 짝처럼 대조할 자료가 없으면 `PAIR_SOURCE_UNCHECKED` WARN으로 남는다. `--save`는 의미검수 결과의 완결성을 항상 함께 검사한다.
+
+`finalize`는 매핑과 같은 폴더의 `토큰본.json`·`관찰메모.json`으로 근거 구절을 한 번 더 대조하고, 반과 학생 순서를 명렬대로 맞춘다. `<확정인원>`은 교사가 말한 대상 인원이다. 세특을 쓰지 않은 미제출 학생은 `--submitted`와 명렬로 가려 인원에 더한다.
+
+초안을 저장한 뒤 작성 상태를 닫는다. 검증에서 FAIL이 남았으면 닫지 않는다.
+
+```powershell
+python scripts/manage_run.py finish --state "<작업>/세특작성상태.json" --artifact "<작업>/토큰초안_전체.json"
+```
 
 ## 전체 초안 생성과 자동 재개
 
@@ -107,7 +118,9 @@ python scripts/manage_run.py plan --source "<작업>/토큰본.json" --out "<작
 python scripts/manage_run.py prepare --activity "<활동명>" --source "<작업>/토큰본.json" --plan "<작업>/배분.json" --contract "<작업>/생성계약.json" --out-dir "<작업>" --state "<작업>/세특작성상태.json"
 ```
 
-모델은 `세특학생묶음-XX.json` 하나만 사용해 학생별 JSON을 호출 1회에 작성한다. 셀·임시 스크립트·자체 검증·반복 수정은 하지 않는다. 응답을 받으면 즉시 `세특작성결과-XX.json`에 저장하고 상태에 반영한다.
+`prepare`는 토큰본과 같은 폴더의 `점수.json`·`관찰메모.json`에서 학생별 점수·등급·요소점수·메모를, 활동프로파일의 `평가구조.총점구간`에서 수준을 찾아 학생 묶음에 붙인다. 평가 자료가 한 건도 없으면 `EVALUATION_DATA_MISSING`으로 멈춘다. 일부 학생만 없으면 그 인원을 `students_without_evaluation`으로 알리고 그 학생에게 `평가자료: 없음`을 적는다. 이때는 교사에게 알린 뒤 진행한다.
+
+모델은 `세특학생묶음-XX.json` 하나만 사용해 학생별 JSON을 호출 1회에 작성한다. 출력 모양과 규칙은 묶음 안의 `output_format`에 있다. 셀·임시 스크립트·자체 검증·반복 수정은 하지 않는다. 응답을 받으면 즉시 `세특작성결과-XX.json`에 저장하고 상태에 반영한다.
 
 ```powershell
 python scripts/manage_run.py save --state "<작업>/세특작성상태.json" --batch "묶음1" --artifact "<작업>/세특작성결과-01.json"
@@ -119,8 +132,9 @@ python scripts/manage_run.py fail --state "<작업>/세특작성상태.json" --g
 ```powershell
 python scripts/manage_run.py merge --state "<작업>/세특작성상태.json" --out "<작업>/토큰초안_전체.json"
 python scripts/manage_run.py quality --drafts "<작업>/토큰초안_전체.json"
-python scripts/manage_run.py finish --state "<작업>/세특작성상태.json" --artifact "<작업>/토큰초안_전체.json"
 ```
+
+병합 결과는 늘 `{"classes": [{"name", "class_id", "students"}]}` 모양이다. 이어서 앞의 `토큰 초안 검증과 실명 저장`을 하고, 저장이 끝나면 `finish`로 닫는다.
 
 ## 교사 검수와 AI용 diff 회수
 
@@ -135,7 +149,7 @@ python scripts/pseudonymize.py check-review-diff "<결과>/검수diff(AI용).jso
 
 ## 확정본 저장
 
-회고를 마치고 교사가 요청하면 파기하기 전에 실행한다. 검수본을 로컬에서 읽어 초안과 같은 양식(반별 시트, `학번·이름·세특·바이트수·비고`)으로 저장하고, 화면에는 인원과 건수만 낸다. 명렬과 다른 학생이나 남은 재작성 요청이 있거나 같은 이름의 확정본이 이미 있으면 저장하지 않는다.
+회고를 마치고 교사가 요청하면 파기하기 전에 실행한다. 검수본을 로컬에서 읽어 초안과 같은 양식(반별 시트, `학번·이름·세특·바이트수·비고`)으로 저장하고, 화면에는 인원과 건수만 낸다. 명렬과 다른 학생, 남은 재작성 요청, 세특에 남은 이름·학번·토큰, 검수를 마치지 않은 학생, 교사가 정하지 않은 문장이 있거나 같은 이름의 확정본이 이미 있으면 저장하지 않는다. 검수를 다 마치지 않았어도 교사가 대화에서 이대로 확정한다고 말했을 때만 `--teacher-confirmed`를 붙인다. 에이전트가 스스로 판단해 붙이지 않는다.
 
 ```powershell
 python scripts/pseudonymize.py export-final "<결과>/검수본(실명·보관용).json" --roster "<작업>/명렬.json" --profile "<작업>/활동프로파일.json" --out "<결과>"

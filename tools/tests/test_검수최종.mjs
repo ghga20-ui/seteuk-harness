@@ -305,6 +305,14 @@ ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하
      "토큰이 없는 학생에게는 안전한 개별 재작성 요청을 만들지 않는다");
 }
 
+// ── 짝없음은 교사가 정하기 전까지 미확인이다 ─────────────────────
+{
+  const s = T.normalizeStudent({ 세특: "가상 문장", 짝없음: ["가상 문장", { id: "N1", 세특: "가상", 상태: "자동확인" }] });
+  ok(s.짝없음.every(o => o.상태 === "승인대기"), "근거 없는 구절은 승인대기로 시작한다");
+  const e = T.normalizeStudent({ 세특: "가상 문장", 예외: true, 짝없음: ["가상 문장"] });
+  ok(e.짝없음[0].상태 === "자동확인", "예외 학생의 고정 문장은 따로 묻지 않는다");
+}
+
 // ── diff 무실명 / 검수본 실명 ──────────────────────────────────
 T.REVIEW.load(BUNDLE());
 {
@@ -321,6 +329,8 @@ T.REVIEW.load(BUNDLE());
   const bonText = JSON.stringify(out.검수본);
   ok(names.every(n => bonText.includes(n)), "검수본에는 실명이 남는다");
   ok(out.검수본.classes.length === 2, "검수본은 반별로 나뉜다");
+  ok(out.검수본.classes.every(c => c.students.every(s => typeof s.검수완료 === "boolean" && Number.isInteger(s.미확인))),
+    "검수본에 학생별 검수 완료와 남은 확인 건수가 담긴다");
 }
 
 // ── 메모만 남겨도 diff에 잡힌다 ────────────────────────────────

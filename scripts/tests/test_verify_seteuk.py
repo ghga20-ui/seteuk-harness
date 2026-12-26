@@ -8,6 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_seteuk import (
     check_text,
     find_name_intrusions,
+    name_issues,
+    unpaired_sentences,
+    validate_pair_coverage,
+    validate_pair_spans,
     save_xlsx,
     verify_drafts,
     xlsx_path,
@@ -110,6 +114,7 @@ def make_drafts(text=GOOD_TEXT, exempt=False):
                         "핵심소재": "가상의 책(작가)",
                         "톤등급": "중",
                         "세특": text,
+                        "짝없음": text.split(". "),
                         "비고": "",
                         "예외": exempt,
                     }
@@ -316,11 +321,11 @@ def test_export_final_uses_same_format_and_keeps_names_out_of_stdout(tmp_path):
     profile.write_text(json.dumps(PROFILE, ensure_ascii=False), encoding="utf-8")
     roster.write_text(json.dumps(ROSTER, ensure_ascii=False), encoding="utf-8")
 
-    def run():
+    def run(*extra):
         src.write_text(json.dumps(reviewed, ensure_ascii=False), encoding="utf-8")
         proc = subprocess.run(
             [sys.executable, script, "export-final", str(src), "--roster", str(roster),
-             "--profile", str(profile), "--out", str(tmp_path)],
+             "--profile", str(profile), "--out", str(tmp_path), *extra],
             capture_output=True, text=True, encoding="utf-8")
         assert "김가상" not in proc.stdout and "10101" not in proc.stdout
         return proc
@@ -332,6 +337,12 @@ def test_export_final_uses_same_format_and_keeps_names_out_of_stdout(tmp_path):
     student["이름"] = "이가상"
     assert run().returncode == 1 and not out.exists()
     student["이름"] = "김가상"
+    assert "검수를 마쳤는지 알 수 없는" in run().stdout and not out.exists()  # 예전 검수본
+    student.update({"검수완료": False, "미확인": 2})
+    assert "마치지 않은 학생 1명, 교사가 정하지 않은 문장 2건" in run().stdout and not out.exists()
+    student.update({"검수완료": True, "미확인": 0, "세특": "김가상은 문장을 고침."})
+    assert run().returncode == 1 and not out.exists()  # 이름이 남으면 막는다
+    student["세특"] = "교사가 고친 문장임."
     proc = run()
     assert proc.returncode == 0, proc.stdout + proc.stderr
     wb = load_workbook(str(out))
@@ -340,6 +351,10 @@ def test_export_final_uses_same_format_and_keeps_names_out_of_stdout(tmp_path):
     assert wb["1반"]["C2"].value == "교사가 고친 문장임."
     before = out.read_bytes()
     assert run().returncode == 1 and out.read_bytes() == before  # 교사가 고친 확정본을 덮어쓰지 않는다
+    out.unlink()
+    student["검수완료"] = False
+    assert run().returncode == 1 and not out.exists()
+    assert run("--teacher-confirmed").returncode == 0 and out.exists()
 
 
 def test_cli_handles_bom_prefixed_json_inputs(tmp_path):
@@ -361,3 +376,27 @@ def test_cli_handles_bom_prefixed_json_inputs(tmp_path):
     assert proc.returncode == 0
     assert out.exists()
     assert "저장 완료" in proc.stdout
+
+
+def test_every_sentence_needs_a_pair_or_an_explicit_gap():
+    text = "표를 직접 만듦. 비용은 3.5배로 계산함. 결론을 다시 씀."
+    student = {"세특": text, "짝": [{"세특": "표를 직접 만듦", "원문": "표를 만들었다"}],
+               "짝없음": [{"id": "N01", "세특": "결론을 다시 씀"}]}
+    assert unpaired_sentences(student) == ["비용은 3.5배로 계산함."]
+    assert codes(validate_pair_coverage(student)) == [("FAIL", "UNPAIRED_SENTENCE")]
+    assert codes(validate_pair_coverage({**student, "예외": True})) == [("WARN", "UNPAIRED_SENTENCE")]
+    student["짝"].append({"세특": "비용은 3.5배", "원문": "비용을 계산했다"})
+    assert validate_pair_coverage(student) == []
+
+
+def test_too_short_pairs_do_not_count_as_evidence():
+    student = {"세특": "표를 직접 만듦.", "짝": [{"세특": "표를", "원문": "표를"}]}
+    found = codes(validate_pair_spans(student, answer="표를 만들고 결과를 비교했다"))
+    assert ("FAIL", "PAIR_TOO_SHORT") in found
+    assert unpaired_sentences(student)
+
+
+def test_two_letter_names_match_whole_words_only():
+    assert find_name_intrusions("과정을 이수하고 정리함.", ["이수"]) == []
+    assert codes(name_issues("이수는 정리함.", ["이수"])) == [("WARN", "NAME_MAYBE")]
+    assert codes(name_issues("허균은 정리함.", ["허균"])) == [("FAIL", "NAME")]

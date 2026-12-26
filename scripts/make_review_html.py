@@ -125,7 +125,7 @@ def main(argv=None) -> int:
     print(f"검수 화면: {n}명(우선 검토 {priority}명, 원문 포함 {with_source}명, "
           f"짝 표시 {with_pairs}명). 저장: {out_path}")
     print("이 파일에는 실명이 들어 있습니다 — 활동 폴더에만 두세요.")
-    print("창을 닫으면 고치던 내용이 사라집니다. 저장 단추를 눌러야 파일로 남습니다.")
+    print("serve_review.py로 열면 고친 내용이 자동으로 저장됩니다.")
     return 0
 
 

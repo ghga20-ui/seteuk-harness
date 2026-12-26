@@ -34,12 +34,14 @@ SID_LIKE = re.compile(r"\d{4,}")
 
 def token_student(token, text=GOOD_TEXT, exempt=False):
     return {"토큰": token, "핵심소재": "가상의 책(작가)", "톤등급": "중",
-            "세특": text, "비고": "", "예외": exempt}
+            "세특": text, "비고": "", "예외": exempt,
+            "짝없음": V.split_sentences(text)}
 
 
 def named_student(sid, name, text=GOOD_TEXT, exempt=False):
     return {"학번": sid, "이름": name, "핵심소재": "가상의 책(작가)", "톤등급": "중",
-            "세특": text, "비고": "", "예외": exempt}
+            "세특": text, "비고": "", "예외": exempt,
+            "짝없음": V.split_sentences(text)}
 
 
 def wrap(students):

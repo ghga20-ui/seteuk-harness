@@ -152,7 +152,7 @@ dialog::backdrop{background:rgb(0 0 0/.4)}
       <button type="button" data-side="다음쪽">둘째 쪽부터</button>
     </div>
     <div class="choice">
-      <button type="button" data-tool="이름" class="on">이름 칸</button>
+      <button type="button" data-tool="이름" class="on">이름·학번 칸</button>
       <button type="button" data-tool="답안">답안 칸</button>
     </div>
     <button type="button" class="btn text small" id="boxes-clear">모두 지우기</button>
@@ -382,7 +382,7 @@ function formProblem() {
   for (const key of ["첫쪽", "다음쪽"]) {
     const s = form[key];
     if (s && !s.답안.length && !s.이름.length)
-      return "이름 칸이나 답안 칸을 지정하세요.";
+      return "이름·학번 칸이나 답안 칸을 지정하세요.";
   }
   return "";
 }
@@ -437,7 +437,7 @@ function renderAssign() {
     const options = c.students.map(s => `<option value="${esc(s.sid)}" ${!p.out && s.sid === p.sid ? "selected" : ""}>${esc(s.sid + " " + s.name)}</option>`).join("");
     return `<article class="page ${p.out ? "out" : p.sid ? "" : "none"}" id="page-${i}">
       <div class="cap"><b>${i + 1}쪽</b><span>${p.out ? "제외" : p.sid ? `${esc(nameOf(p.sid))}${countOf(pages, p.sid) > 1 ? " " + orderOf(pages, i) + "쪽" : ""}` : "미배정"}</span><span class="seen">${!p.out && isSeen(cls, i) ? "확인" : ""}</span></div>
-      ${ready ? `<img class="crop" loading="lazy" alt="${i + 1}쪽 이름 칸" src="${esc(url("crop", i, 480))}">
+      ${ready ? `<img class="crop" loading="lazy" alt="${i + 1}쪽 이름·학번 칸" src="${esc(url("crop", i, 480))}">
       <img class="thumb" loading="lazy" alt="${i + 1}쪽 마스킹 결과" data-zoom="${i}" src="${esc(url("masked", i, 480))}">` : ""}
       <div class="foot"><select class="field" data-page="${i}" aria-label="${i + 1}쪽 학생"><option value="">학생 선택</option>${options}<option value="out" ${p.out ? "selected" : ""}>제외(빈 쪽·표지)</option></select>
       <button type="button" class="btn small" data-turn="${i}">90° 회전</button></div></article>`;
@@ -451,7 +451,7 @@ function renderBoxes() {
   const s = form[side];
   $("boxes").innerHTML = ["답안", "이름"].flatMap(kind => s[kind].map((b, i) =>
     `<div class="box ${kind === "이름" ? "name" : ""}" style="left:${b[0] * 100}%;top:${b[1] * 100}%;width:${(b[2] - b[0]) * 100}%;height:${(b[3] - b[1]) * 100}%">
-     <b>${kind}${s[kind].length > 1 ? " " + (i + 1) : ""}</b><button type="button" data-kind="${kind}" data-i="${i}" aria-label="${kind} 칸 ${i + 1} 지우기">×</button></div>`)).join("");
+     <b>${kind === "이름" ? "이름·학번" : kind}${s[kind].length > 1 ? " " + (i + 1) : ""}</b><button type="button" data-kind="${kind}" data-i="${i}" aria-label="${kind === "이름" ? "이름·학번" : kind} 칸 ${i + 1} 지우기">×</button></div>`)).join("");
 }
 function renderForm() {
   const total = info().page_count;

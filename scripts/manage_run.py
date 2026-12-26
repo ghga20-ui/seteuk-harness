@@ -318,6 +318,78 @@ def verify_managed_artifact_path(path: Path, state_path: Path, prefix: str, code
         raise RunStateError(code)
 
 
+ERROR_MESSAGES = {
+    "EVALUATION_DATA_MISSING": "학생별 점수, 등급, 관찰 메모가 한 건도 없어 작성을 시작하지 않았습니다. "
+                               "tokenize-score나 tokenize-memo로 교사의 평가를 먼저 연결하세요.",
+    "RETRY_LIMIT_REACHED": "이 묶음은 이미 한 번 다시 시도했습니다. 멈추고 교사에게 알리세요. "
+                           "교사가 다시 해 보자고 하면 새 결과를 save로 저장할 수 있습니다.",
+}
+EVALUATION_KEYS = ("점수", "등급", "요소점수", "수준", "메모")
+OUTPUT_FORMAT = {
+    "students": [{
+        "토큰": "S-0000",
+        "세특": "완성한 세특",
+        "짝": [{"id": "P01", "출처": "답안", "세특": "세특에 있는 구절 그대로",
+               "원문": "본문이나 메모에 있는 구절 그대로"}],
+        "짝없음": [{"id": "N01", "세특": "근거를 찾지 못한 구절 그대로", "상태": "승인대기"}],
+        "의미검수대상": False,
+        "예외": False,
+    }],
+    "규칙": [
+        "모든 문장에 짝이나 짝없음을 하나 이상 단다",
+        "짝의 출처는 답안, 관찰 메모, 채점표 가운데 하나로 적는다",
+        "평가 표현의 강도는 학생의 점수, 등급, 수준, 요소점수, 메모를 넘지 않는다",
+        "평가자료가 '없음'인 학생에게는 평가하는 말을 쓰지 않는다",
+    ],
+}
+
+
+def _items_by_token(path: Path) -> dict[str, dict]:
+    if not path.is_file():
+        return {}
+    return {record_token(item): item for item in records_from(load_json(path))}
+
+
+def _level_for(score, profile_path: Path):
+    """교사가 활동프로파일에 확정한 총점구간으로만 수준을 정한다. 없으면 None이다."""
+    if not profile_path.is_file() or isinstance(score, bool) or not isinstance(score, (int, float)):
+        return None
+    structure = load_json(profile_path).get("평가구조")
+    bands = structure.get("총점구간") if isinstance(structure, dict) else None
+    if not isinstance(bands, dict):
+        return None
+    valid = [(low, name) for name, low in bands.items()
+             if isinstance(low, (int, float)) and not isinstance(low, bool) and low <= score]
+    return max(valid)[1] if valid else None
+
+
+def attach_evaluation(records: list[dict], work: Path) -> tuple[list[dict], dict[str, Path], int]:
+    """점수와 관찰 메모를 학생 항목에 붙인다. (학생 항목, 사용한 파일, 평가 자료가 없는 인원)
+
+    모델은 학생 묶음 파일 하나만 보고 쓰므로, 여기서 붙지 않은 평가는 초안에 반영될 수 없다.
+    """
+    files = {"scores": work / "점수.json", "memos": work / "관찰메모.json"}
+    loaded = {name: _items_by_token(path) for name, path in files.items()}
+    out, missing = [], 0
+    for record in records:
+        token = record_token(record)
+        item = dict(record)
+        for source, keys in (("scores", ("점수", "등급", "요소점수")), ("memos", ("메모",))):
+            for key in keys:
+                value = loaded[source].get(token, {}).get(key)
+                if value not in (None, "", {}):
+                    item[key] = value
+        if item.get("수준") in (None, ""):
+            level = item.get("등급") or _level_for(item.get("점수"), work / "활동프로파일.json")
+            if level:
+                item["수준"] = level
+        if not any(item.get(key) not in (None, "", {}) for key in EVALUATION_KEYS):
+            item["평가자료"] = "없음"
+            missing += 1
+        out.append(item)
+    return out, {name: path for name, path in files.items() if path.is_file()}, missing
+
+
 def prepare(args) -> dict:
     source_path = Path(args.source).resolve()
     plan_path = Path(args.plan).resolve()
@@ -330,6 +402,10 @@ def prepare(args) -> dict:
         raise RunStateError("STATE_ALREADY_EXISTS")
 
     records, source_meta = records_with_origin(load_json(source_path))
+    records, evaluation_files, no_evaluation = attach_evaluation(records, source_path.parent)
+    if records and no_evaluation == len(records):
+        # 채점은 교사가 한다. 점수나 관찰 메모가 한 명도 없으면 작성을 시작하지 않는다.
+        raise RunStateError("EVALUATION_DATA_MISSING")
     contract = load_json(contract_path)
     plan = load_json(plan_path)
     if not isinstance(plan, dict) or not plan:
@@ -371,6 +447,7 @@ def prepare(args) -> dict:
             "contract": contract,
             "generation_policy": GENERATION_POLICY,
             "assignment": assignment,
+            "output_format": OUTPUT_FORMAT,
             "items": [by_token[token] for token in members],
         }))
         groups.append({
@@ -403,6 +480,7 @@ def prepare(args) -> dict:
             "source": {"path": str(source_path), "sha256": file_hash(source_path)},
             "plan": {"path": str(plan_path), "sha256": file_hash(plan_path)},
             "contract": {"path": str(contract_path), "sha256": file_hash(contract_path)},
+            **{name: {"path": str(path), "sha256": file_hash(path)} for name, path in evaluation_files.items()},
         },
         "source_meta": source_meta,
         "groups": groups,
@@ -413,7 +491,7 @@ def prepare(args) -> dict:
         atomic_write_json(path, value)
         group["packet_sha256"] = file_hash(path)
     atomic_write_json(state_path, state)
-    return summarize(state)
+    return {**summarize(state), "students_without_evaluation": no_evaluation}
 
 
 def status(args) -> dict:
@@ -460,7 +538,7 @@ def complete(args) -> dict:
         for record in artifact_records:
             token = record_token(record)
             if not any(record.get(key) not in (None, "") for key in CLASS_KEYS):
-                raise RunStateError("ARTIFACT_CLASS_MISSING")
+                continue  # 반은 병합할 때 원본에서 붙인다
             if record_class(record) != expected_by_token[token]:
                 raise RunStateError("ARTIFACT_CLASS_MISMATCH")
 
@@ -500,33 +578,24 @@ def merge(args) -> dict:
 
     source_data = load_json(Path(state["inputs"]["source"]["path"]))
     source_records, meta = records_with_origin(source_data)
-    ordered = []
+    # 원본 모양과 관계없이 반별로 묶는다. 검증, 재결합, 검수가 모두 이 모양을 읽는다.
+    names = {classroom["class_id"]: classroom["name"] for classroom in meta["classes"]}
+    classes: dict[str, dict] = {}
     for source_record in source_records:
         token = record_token(source_record)
         if token not in generated:
             raise RunStateError("FINAL_TOKEN_MISMATCH")
-        record = generated[token]
-        if meta["class_required"]:
-            record.setdefault("class_id", record_class(source_record))
-        ordered.append(record)
-    if len(ordered) != len(generated):
+        class_id = record_class(source_record)
+        record = {key: value for key, value in generated[token].items() if key not in CLASS_KEYS}
+        record["class_id"] = class_id
+        classes.setdefault(class_id, {
+            "name": names.get(class_id, "반 미지정" if class_id == "UNSPECIFIED" else class_id),
+            "class_id": class_id, "students": [],
+        })["students"].append(record)
+    if len(source_records) != len(generated):
         raise RunStateError("FINAL_TOKEN_MISMATCH")
-
-    if meta["shape"] == "classes":
-        by_token = {record_token(record): record for record in ordered}
-        value = {"classes": [
-            {"name": classroom["name"], "class_id": classroom["class_id"],
-             "students": [by_token[token] for token in classroom["tokens"]]}
-            for classroom in meta["classes"]
-        ]}
-    elif meta["shape"] == "students":
-        value = {"students": ordered}
-    elif meta["shape"] == "list":
-        value = ordered
-    else:
-        value = {"items": ordered}
-    atomic_write_json(out_path, value)
-    return {"ok": True, "students": len(ordered), "classes": len(meta["classes"]), "file": out_path.name}
+    atomic_write_json(out_path, {"classes": list(classes.values())})
+    return {"ok": True, "students": len(source_records), "classes": len(classes), "file": out_path.name}
 
 
 def quality(args) -> dict:
@@ -724,7 +793,10 @@ def main(argv=None) -> int:
     try:
         result = args.handler(args)
     except RunStateError as exc:
-        print(json.dumps({"ok": False, "code": str(exc)}, ensure_ascii=False))
+        failure = {"ok": False, "code": str(exc)}
+        if failure["code"] in ERROR_MESSAGES:
+            failure["message"] = ERROR_MESSAGES[failure["code"]]
+        print(json.dumps(failure, ensure_ascii=False))
         return 2
     print(json.dumps(result, ensure_ascii=False))
     return 0

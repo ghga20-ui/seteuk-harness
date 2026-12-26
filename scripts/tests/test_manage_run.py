@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "manage_run.py"
@@ -22,6 +24,14 @@ def _run(*args):
         text=True,
         encoding="utf-8",
     )
+
+
+@pytest.fixture(autouse=True)
+def _scores(tmp_path):
+    """작성은 교사의 채점 결과가 있어야 시작된다. 시험마다 가상 점수를 둔다."""
+    _write(tmp_path / "점수.json", {"items": [
+        {"토큰": f"S-{index:04d}", "점수": 7} for index in range(1, 10)
+    ]})
 
 
 def test_prepare_writes_only_each_workers_assigned_token_records(tmp_path):
@@ -605,3 +615,65 @@ def test_skill_documents_single_call_immediate_save_and_resume_contract():
     assert "manage_run.py finish" in recipes
     assert "기본 동시 생성은 1개" in execution
     assert "원본의 반·학생 순서" in execution
+
+
+def _prepared(tmp_path, items):
+    source, plan, contract, state = (tmp_path / name for name in (
+        "토큰본.json", "배분.json", "생성계약.json", "세특작성상태.json"))
+    _write(source, {"items": items})
+    _write(contract, {"활동명": "가상 활동"})
+    assert _run("plan", "--source", source, "--out", plan).returncode == 0
+    return state, _run("prepare", "--activity", "가상 활동", "--source", source, "--plan", plan,
+                       "--contract", contract, "--out-dir", tmp_path, "--state", state)
+
+
+def test_prepare_attaches_scores_levels_and_memos_to_each_packet(tmp_path):
+    _write(tmp_path / "점수.json", {"items": [{"토큰": "S-0001", "점수": 9, "요소점수": {"근거": 4}}]})
+    _write(tmp_path / "관찰메모.json", {"items": [{"토큰": "S-0002", "메모": "가상 관찰"}]})
+    _write(tmp_path / "활동프로파일.json", {"평가구조": {"총점구간": {"상": 8, "중": 5}}})
+
+    _, result = _prepared(tmp_path, [{"토큰": f"S-000{n}", "반": "1-1", "본문": "가상 근거"} for n in (1, 2, 3)])
+
+    assert result.returncode == 0, result.stdout
+    assert json.loads(result.stdout)["students_without_evaluation"] == 1
+    packet = json.loads((tmp_path / "세특학생묶음-01.json").read_text(encoding="utf-8"))
+    first, second, third = packet["items"]
+    assert (first["점수"], first["수준"], first["요소점수"]) == (9, "상", {"근거": 4})
+    assert second["메모"] == "가상 관찰"
+    assert third["평가자료"] == "없음"
+    assert "짝" in packet["output_format"]["students"][0]
+
+
+def test_prepare_refuses_to_start_without_any_teacher_evaluation(tmp_path):
+    (tmp_path / "점수.json").unlink()
+
+    state, result = _prepared(tmp_path, [{"토큰": "S-0001", "본문": "가상 근거"}])
+
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["code"] == "EVALUATION_DATA_MISSING"
+    assert not state.exists()
+
+
+def test_status_goes_stale_when_scores_change_after_prepare(tmp_path):
+    state, _ = _prepared(tmp_path, [{"토큰": "S-0001", "본문": "가상 근거"}])
+    _write(tmp_path / "점수.json", {"items": [{"토큰": "S-0001", "점수": 1}]})
+
+    assert json.loads(_run("status", "--state", state).stdout)["code"] == "INPUT_CHANGED:scores"
+
+
+def test_merge_of_flat_source_returns_classes_the_verifier_can_read(tmp_path):
+    state, _ = _prepared(tmp_path, [
+        {"토큰": "S-0001", "반": "1-1", "본문": "가상 근거"},
+        {"토큰": "S-0002", "반": "1-2", "본문": "가상 근거"},
+    ])
+    for index in (1, 2):
+        artifact = tmp_path / f"세특작성결과-0{index}.json"
+        _write(artifact, {"students": [{"토큰": f"S-000{index}", "세특": "가상 초안"}]})
+        assert _run("save", "--state", state, "--batch", f"B-00{index}", "--artifact", artifact).returncode == 0
+
+    merged = tmp_path / "토큰초안_전체.json"
+    assert _run("merge", "--state", state, "--out", merged).returncode == 0
+
+    classes = json.loads(merged.read_text(encoding="utf-8"))["classes"]
+    assert [(c["name"], [s["토큰"] for s in c["students"]]) for c in classes] == [
+        ("1-1", ["S-0001"]), ("1-2", ["S-0002"])]

@@ -28,7 +28,7 @@ DIGESTED = ("가상 활동에서 국가 권력과 인간 존엄의 관계를 중
 def _draft(token, text, exempt=False):
     return {"classes": [{"name": "1반", "students": [
         {"토큰": token, "핵심소재": "", "톤등급": "중", "세특": text,
-         "비고": "", "예외": exempt}]}]}
+         "비고": "", "예외": exempt, "짝없음": V.split_sentences(text)}]}]}
 
 
 def _codes(report):

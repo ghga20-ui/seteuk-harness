@@ -154,7 +154,8 @@ def test_without_sources_no_content_and_stdout_reflects_zero(tmp_path):
 def test_priority_review_reasons_cover_each_category(tmp_path):
     drafts = {"classes": [{"name": "1반", "students": [
         {"학번": "10101", "이름": "김가상", "핵심소재": "가상 작품A", "톤등급": "중",
-         "세특": "정상 분량의 세특 본문임.", "비고": "", "예외": False},
+         "세특": "정상 분량의 세특 본문임.", "비고": "", "예외": False,
+         "짝": [{"세특": "정상 분량의 세특", "원문": "가상 원문"}]},
         {"학번": "10102", "이름": "이허구", "핵심소재": "가상 작품B", "톤등급": "중",
          "세특": "예외 처리된 학생임.", "비고": "", "예외": True},
         {"학번": "10103", "이름": "박미정", "핵심소재": "가상 작품C", "톤등급": "중",
@@ -359,7 +360,8 @@ def test_zero_students_fails(tmp_path):
 def test_length_within_the_limit_is_not_flagged_as_over():
     """상한에 가깝다는 이유만으로 '분량 초과'라고 표시하지 않는다."""
     from pseudonymize import build_review_bundle
-    drafts = {"classes": [{"name": "1반", "students": [{"학번": "10101", "이름": "김가상", "세특": "가" * 33 + "a"}]}]}
+    drafts = {"classes": [{"name": "1반", "students": [{"학번": "10101", "이름": "김가상", "세특": "가" * 33 + "a",
+                                                          "짝": [{"세특": "가가가가", "원문": "가상 원문"}]}]}]}
     bundle = build_review_bundle(drafts, {"map": {"10101": "S-1111"}}, profile={"목표바이트": 90, "상한바이트": 100})
     assert bundle["students"][0]["우선검수사유"] == []
 

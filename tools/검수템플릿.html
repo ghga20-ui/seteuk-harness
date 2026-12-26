@@ -460,6 +460,9 @@ const CODE_LABELS = {
   BYTE_OVER: "분량 초과",
   PAIR_STALE: "연결 구절 없음",
   APPROVAL_PENDING: "근거 연결 확인",
+  INDIVIDUALITY_WEAK: "개별 내용 부족",
+  GENERIC_PRAISE: "모호한 칭찬 확인",
+  ACTIVITY_LISTING: "활동 나열 확인",
 };
 const VAGUE_PRIORITY_CODES = new Set(["TEACHER_REVIEW"]);
 function codeLabel(r) {
@@ -505,12 +508,13 @@ function normalizeStudent(s) {
       stale: false, 전상태: null,
     };
   }).filter(Boolean);
-  /* 짝없음 — 문자열/객체 혼재 허용 */
+  /* 짝없음 — 문자열/객체 혼재 허용. 근거가 없는 구절이므로 교사가 정하기 전에는 확인된 것으로 두지 않는다. */
+  const openState = s.예외 ? "자동확인" : "승인대기";
   out.짝없음 = (Array.isArray(s.짝없음) ? s.짝없음 : []).map((t, k) => {
-    if (typeof t === "string") return { id: "o" + (k + 1), 세특: t, 유형: "", 상태: "자동확인" };
+    if (typeof t === "string") return { id: "o" + (k + 1), 세특: t, 유형: "", 상태: openState };
     if (t && typeof t === "object") return {
       id: t.id || ("o" + (k + 1)), 세특: t.세특 || "", 유형: t.유형 || "",
-      상태: PAIR_STATES.includes(t.상태) ? t.상태 : "자동확인",
+      상태: PAIR_STATES.includes(t.상태) && t.상태 !== "자동확인" ? t.상태 : openState,
     };
     return null;
   }).filter(Boolean);
@@ -802,7 +806,7 @@ const REVIEW = (() => {
       return true;
     } catch (err) {
       if (seq === autosaveSeq) setAutosaveStatus("자동 저장 실패. 저장 단추를 누르세요.", "error");
-      if (showToast) toast("저장 실패. 다시 시도하세요.");
+      if (showToast) toast("자동 저장 실패. 저장할 폴더를 선택하세요.");
       return false;
     }
   }
@@ -1020,6 +1024,8 @@ const REVIEW = (() => {
         톤등급: s.톤등급 || "", 세특: s.세특 || "",
         비고: s.비고 || "", 예외: !!s.예외,
         재작성요청: s.재작성요청 ? { ...s.재작성요청 } : null,
+        검수완료: !!s.검수완료,
+        미확인: [...s.짝, ...s.짝없음].filter(p => needsApproval(s, p)).length,
       });
     }
     const 검수본 = { classes: [...byClass].map(([name, students]) => ({ name, students })) };
@@ -1696,10 +1702,8 @@ const REVIEW = (() => {
         return;
       }
       // 서버 모드: 팝업 없이 세특 결과 폴더에 두 파일을 원자적으로 즉시 저장한다.
-      if (SERVER_TOKEN) {
-        await serverAutosave(true);
-        return;
-      }
+      // 검수 서버가 꺼졌으면 아래의 폴더 선택 저장으로 넘어간다.
+      if (SERVER_TOKEN && await serverAutosave(true)) return;
       // 오프라인(file://) 모드: showDirectoryPicker 지원 시 폴더를 딱 한 번만 골라 두 파일을 함께 저장
       const { diff, 검수본 } = buildOutputs();
       const dirResult = await saveBothToDirectory(diff, 검수본);

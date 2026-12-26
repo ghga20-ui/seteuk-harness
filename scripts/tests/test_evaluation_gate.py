@@ -30,7 +30,8 @@ GOOD_TEXT = (
 DRAFTS = {
     "classes": [{"name": "1반", "students": [
         {"학번": "10101", "이름": "김가상", "핵심소재": "가상의 책(작가)",
-         "톤등급": "중", "세특": GOOD_TEXT, "비고": "", "예외": False}
+         "톤등급": "중", "세특": GOOD_TEXT, "비고": "", "예외": False,
+         "짝없음": GOOD_TEXT.split(". ")}
     ]}]
 }
 ROSTER = {"students": [{"학번": "10101", "이름": "김가상"}]}

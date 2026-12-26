@@ -447,8 +447,8 @@ def test_finalize_cli_happy_path(tmp_path):
     token2 = mapping["map"]["10102"]
 
     draft = {"classes": [{"name": "1반", "students": [
-        {"토큰": token1, "핵심소재": "가상의 책", "톤등급": "중", "세특": "작품을 분석함.", "비고": "", "예외": False},
-        {"토큰": token2, "핵심소재": "가상의 시", "톤등급": "상", "세특": "감상을 정리함.", "비고": "", "예외": False},
+        {"토큰": token1, "핵심소재": "가상의 책", "톤등급": "중", "세특": "작품을 분석함.", "짝없음": ["작품을 분석함"], "비고": "", "예외": False},
+        {"토큰": token2, "핵심소재": "가상의 시", "톤등급": "상", "세특": "감상을 정리함.", "짝없음": ["감상을 정리함"], "비고": "", "예외": False},
     ]}]}
     draft_path = tmp_path / "토큰초안.json"
     draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")
@@ -472,7 +472,7 @@ def test_finalize_cli_unmapped_token_fails(tmp_path):
     mapping_path, mapping = _write_mapping(tmp_path, roster_path, ["10101"])
 
     draft = {"classes": [{"name": "1반", "students": [
-        {"토큰": "S-FFFF", "핵심소재": "가상의 책", "톤등급": "중", "세특": "작품을 분석함.", "비고": "", "예외": False},
+        {"토큰": "S-FFFF", "핵심소재": "가상의 책", "톤등급": "중", "세특": "작품을 분석함.", "짝없음": ["작품을 분석함"], "비고": "", "예외": False},
     ]}]}
     draft_path = tmp_path / "토큰초안.json"
     draft_path.write_text(json.dumps(draft, ensure_ascii=False), encoding="utf-8")

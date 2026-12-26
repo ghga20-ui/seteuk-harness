@@ -35,7 +35,9 @@ SEMANTIC_REVIEW_CODES = {
     "NO_EVIDENCE", "SOURCE_MISMATCH", "ATTRIBUTION_ERROR",
     "EVALUATION_OVERREACH", "GROWTH_UNSUPPORTED", "ATTITUDE_UNSUPPORTED",
     "LOW_CONFIDENCE", "SPEAKER_UNCLEAR", "PAIR_STALE", "LEAP",
+    "INDIVIDUALITY_WEAK", "GENERIC_PRAISE", "ACTIVITY_LISTING",
 }
+NO_EVALUATION = {"", "없음", "미정", "미확인", "-", "None", "null"}
 VAGUE_SEMANTIC_REVIEW_CODES = {"TEACHER_REVIEW"}
 
 # 원문 표현 차용 검사(소화 원칙) — 작은따옴표 인용(작품명·학생의 핵심 개념어)은 면제
@@ -143,8 +145,22 @@ def check_text(text: str, profile: dict, exempt: bool = False, rules: dict | Non
 
 
 def find_name_intrusions(text: str, names: list[str]) -> list[str]:
-    """본문에 등장한 학생 이름 목록을 반환한다(본인 포함 — 이름 기재 자체가 금지)."""
-    return [name for name in names if name and name in text]
+    """본문에 등장한 학생 이름 목록을 반환한다(본인 포함 — 이름 기재 자체가 금지).
+
+    두 글자 이름은 낱말로 떨어져 있을 때만 센다('이수'가 '이수하다'에 걸리지 않게).
+    """
+    from pseudonymize import standalone_name_pattern
+    return [name for name in names if name and (
+        standalone_name_pattern(name).search(text) if len(name) == 2 else name in text)]
+
+
+def name_issues(text: str, names: list[str]) -> list[tuple[str, str, str]]:
+    """이름 혼입 판정. 흔한 낱말과 같은 두 글자 이름('이슬')은 막지 않고 알린다."""
+    from pseudonymize import WORD_NAMES
+    return [("WARN", "NAME_MAYBE", "학생 이름과 같은 낱말이 본문에 있음 — 이름인지 확인하세요")
+            if len(name) == 2 and name in WORD_NAMES else
+            ("FAIL", "NAME", "학생 이름이 본문에 혼입됨")
+            for name in find_name_intrusions(text, names)]
 
 
 def _structured_pairs(student: dict) -> list[dict]:
@@ -162,6 +178,7 @@ def _span_text(value) -> str:
     return "".join(text.split())
 
 
+PAIR_MIN_CHARS = 4  # 공백을 뺀 길이. 이보다 짧은 구절은 어디에나 있어 근거가 되지 못한다
 MEMO_SOURCE = re.compile(r"관찰|메모|비고")
 EVALUATION_SOURCE = re.compile(r"채점|점수|평가|루브릭|등급")
 
@@ -188,6 +205,10 @@ def validate_pair_spans(student: dict, answer: str | None = None,
         if not claim or not evidence:
             issues.append(("FAIL", "PAIR_EMPTY", f"{index}번째 짝에 세특 또는 원문 구절이 없습니다"))
             continue
+        if len(claim) < PAIR_MIN_CHARS or (
+                len(evidence) < PAIR_MIN_CHARS and len(_span_text(answer)) >= PAIR_MIN_CHARS):
+            issues.append(("FAIL", "PAIR_TOO_SHORT",
+                           f"{index}번째 짝의 구절이 {PAIR_MIN_CHARS}자보다 짧아 근거가 되지 못합니다"))
         if claim not in draft:
             issues.append(("FAIL", "PAIR_NOT_IN_DRAFT",
                            f"{index}번째 짝의 세특 구절이 본문에 없습니다"))
@@ -208,6 +229,52 @@ def validate_pair_spans(student: dict, answer: str | None = None,
         issues.append(("WARN", "PAIR_SOURCE_UNCHECKED",
                        f"짝 {unchecked}건은 출처 자료가 없어 원문 구절을 확인하지 못했습니다"))
     return issues
+
+
+def split_sentences(text: str) -> list[str]:
+    """세특을 문장으로 나눈다. 마침표 뒤에 띄어쓰기나 줄바꿈이 있을 때만 끊는다."""
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+", str(text or "")) if part.strip()]
+
+
+def unpaired_sentences(student: dict) -> list[str]:
+    """짝에도 짝없음에도 걸리지 않은 문장을 돌려준다.
+
+    짝 하나가 한 문장 전체의 근거를 뜻하지는 않는다. 여기서는 근거 표시가
+    아예 없는 문장만 찾고, 표시가 문장을 충분히 받치는지는 의미검수가 본다.
+    """
+    text = student.get("세특", "")
+    draft = _span_text(text)
+    spans: list[tuple[int, int]] = []
+    for key in ("짝", "짝없음"):
+        entries = student.get(key, [])
+        for item in entries if isinstance(entries, list) else []:
+            if isinstance(item, dict):
+                claims = [item.get("세특")] if item.get("세특") else [item.get("내용")]
+            else:
+                claims = [item]
+            for claim in map(_span_text, claims):
+                start = draft.find(claim) if len(claim) >= PAIR_MIN_CHARS else -1
+                while start >= 0:
+                    spans.append((start, start + len(claim)))
+                    start = draft.find(claim, start + 1)
+    missing, position = [], 0
+    for sentence in split_sentences(text):
+        end = position + len(_span_text(sentence))
+        if not any(min(end, b) - max(position, a) >= PAIR_MIN_CHARS for a, b in spans):
+            missing.append(sentence)
+        position = end
+    return missing
+
+
+def validate_pair_coverage(student: dict) -> list[tuple[str, str, str]]:
+    """근거 표시가 없는 문장을 막는다. 예외 학생(미제출 등)은 알리기만 한다."""
+    count = len(unpaired_sentences(student))
+    if not count:
+        return []
+    level = "WARN" if student.get("예외") else "FAIL"
+    return [(level, "UNPAIRED_SENTENCE",
+             f"근거 표시가 없는 문장 {count}개 — 짝을 붙이거나, 근거가 없으면 "
+             "짝없음에 그 구절을 적어 교사가 정하게 하세요")]
 
 
 def _structured_review_targets(student: dict) -> list[dict]:
@@ -438,7 +505,8 @@ def load_submitted_ids(path) -> set[str]:
 
 def verify_drafts(drafts: dict, profile: dict, roster: dict | None = None,
                    submitted: set[str] | None = None,
-                   require_semantic_review: bool = False) -> dict:
+                   require_semantic_review: bool = False,
+                   require_pairs: bool = False) -> dict:
     """전체 초안을 검사해 보고서를 만든다. 이름 혼입은 반 전체 명단으로 검사한다.
 
     roster({"students":[{"학번","이름"}]})를 주면 명렬 대조를 수행한다:
@@ -491,14 +559,15 @@ def verify_drafts(drafts: dict, profile: dict, roster: dict | None = None,
                 student, require_complete=require_semantic_review
             )
             issues += validate_evaluation_contract(student, profile)
+            if require_pairs:
+                issues += validate_pair_coverage(student)
             if sid and sid in seen_ids:
                 # 같은 학번이 두 반에 있으면 오귀속이 확정적으로 일어난다 —
                 # 명렬 오인(출석번호를 학번으로) 또는 반 중복 편성 흔적이므로 막는다.
                 issues.append(("FAIL", "DUP_ID",
                                "같은 학번이 초안에 두 번 이상 등장 — 오귀속 의심, 명렬을 확인하세요"))
             seen_ids.add(sid)
-            for name in find_name_intrusions(text, names):
-                issues.append(("FAIL", "NAME", "학생 이름이 본문에 혼입됨"))
+            issues += name_issues(text, names)
 
             # 토큰 잔존 검사
             from pseudonymize import scan_token_residue
@@ -641,6 +710,7 @@ def verify_token_drafts(drafts: dict, profile: dict,
                     answer=None if sources is None else sources.get(token, ""),
                     memo=None if memos is None else memos.get(token, ""),
                 )
+                issues += validate_pair_coverage(student)
             # DUP_TOKEN은 형식이 유효한 토큰끼리만 본다 — 오염 값을 집합에 넣는
             # 것 자체가 비교·출력 경로를 만들고, 그 중복은 TOKEN_INVALID가 잡는다.
             if (ci, si) not in invalid:
@@ -833,7 +903,8 @@ def main(argv=None) -> int:
         print("저장 거부: --roster 명렬.json 이 필요합니다. 명렬 없이는 학번 잔존·오귀속·미제출자 검사를 할 수 없어 저장하지 않습니다.")
         return 1
 
-    if "평가구조" not in profile and not str(profile.get("평가자료", "")).strip():
+    evaluated = str(profile.get("평가자료") or "").strip() not in NO_EVALUATION
+    if "평가구조" not in profile and not evaluated:
         print("차단: 교사의 평가 자료(채점표, 루브릭 점수, 관찰 기록 등)가 확인되지 않았습니다.")
         print("이 도구는 평가를 대신하지 않습니다. 채점을 먼저 완료하고 활동프로파일의 평가자료 항목에 출처를 기록하세요.")
         return 1
@@ -905,6 +976,7 @@ def main(argv=None) -> int:
     report = verify_drafts(
         drafts, profile, roster=roster, submitted=submitted,
         require_semantic_review=args.require_semantic_review or bool(args.save),
+        require_pairs=bool(args.save),
     )
 
     # 매핑 값 검증 결과는 행별 출력보다 먼저 알린다 — 번역된 행을 읽기 전에
@@ -996,7 +1068,13 @@ def main(argv=None) -> int:
         else:
             print(f"선언된 대상 인원: {declared_count}명")
 
-        if declared_count != total_students:
+        # 내지 않은 학생의 세특을 쓰지 않기로 했으면 그만큼 비는 것이 정상이다.
+        # 제출자 목록과 명렬을 모두 받았을 때만 미제출을 가려낼 수 있다.
+        not_submitted = sum(1 for s in report["미제출"] if str(s["학번"]) not in submitted) \
+            if submitted is not None else 0
+        if declared_count == total_students + not_submitted and not_submitted:
+            print(f"세특을 쓰지 않은 미제출 {not_submitted}명을 더해 인원이 맞습니다.")
+        elif declared_count != total_students:
             diff = declared_count - total_students
             if diff > 0:
                 detail = f"{diff}명이 비었습니다."

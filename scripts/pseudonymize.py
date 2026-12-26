@@ -37,11 +37,6 @@ def _char_spaced_pattern(s: str) -> str:
     return r"\s*".join(re.escape(ch) for ch in s)
 
 
-def _name_pattern(name: str) -> re.Pattern:
-    """이름을 공백 내성 정규식으로 컴파일한다(치환·탐지 공용)."""
-    return re.compile(_char_spaced_pattern(name))
-
-
 def _id_pattern(sid: str) -> re.Pattern:
     """학번을 공백 내성 정규식으로 컴파일한다.
 
@@ -51,11 +46,7 @@ def _id_pattern(sid: str) -> re.Pattern:
     return re.compile(rf"(?<!\d){_char_spaced_pattern(sid)}(?!\d)")
 
 
-# 성 제외 이름(given name) 뒤에 붙는 인명 전용 호칭·조사. 실측(학생 답안
-# 69,034자)에서 성 제외 이름이 맨몸으로 등장한 4건은 전부 시어·일반어와의
-# 충돌(예: 성 제외 이름이 '하늘'인 경우 "하늘을 우러러")이었고, 조사가 붙어
-# 인명임이 확실한 경우는 0건이었다. 그래서 성 제외 이름은 이 접미가 뒤따를
-# 때만 치환·탐지 대상으로 삼는다 — 맨몸 등장은 의도적으로 건드리지 않는다.
+# 성 제외 이름 뒤에 붙는 호칭·조사. 흔한 낱말이 아닌 이름은 앞뒤 경계 없이도 찾는다.
 GIVEN_NAME_HONORIFIC_SUFFIXES = sorted(
     ["이는", "이가", "이를", "이랑", "이한테", "이와", "이도", "이의", "이네",
      "아", "야", "쌤", "샘", "선배", "누나", "형", "언니", "오빠"],
@@ -63,20 +54,98 @@ GIVEN_NAME_HONORIFIC_SUFFIXES = sorted(
 )
 
 
-def _given_name_suffix_pattern(given: str) -> re.Pattern:
-    """성 제외 이름 + 인명 전용 접미(호칭 조사)를 캡처 그룹으로 나눠 컴파일한다.
+# 이름이면서 흔한 낱말이기도 한 말. 성을 빼고 부르면 "하늘을 우러러"의 하늘과
+# 구별할 수 없으므로, 사람에게만 붙는 조사가 뒤따를 때만 가리고 나머지는
+# 건수를 알려 교사가 정하게 한다(prepare_activity.py check-names).
+WORD_NAMES = frozenset("""
+가람 가연 가온 가을 가을이 겨울 경기 경주 경호 고운 고은 광주 기대 기상 기원 기준 기쁨 나라 나래 나무
+나은 노을 다래 다솜 다운 다정 단비 대상 대한 도시 도움 동기 동의 동주 두리 마루 마음 무궁 문화 미래 미리
+미소 미정 미지 민족 민주 민중 믿음 바다 바람 별 병원 보고 보라 보람 봄 봄이 빛나 사랑 상상 상호 상화 새롬
+새벽 샛별 서로 서사 서술 서정 선정 선하 성격 성공 성과 성실 성원 성장 성현 세계 세대 세상 소리 소망 소설
+소식 소원 소월 소유 소정 송이 수상 수영 수용 수정 수지 수호 순수 슬기 승리 시간 시대 시민 시온 시인 시작
+시정 신뢰 아라 아람 아름 아리 여름 여운 연구 연수 연주 영광 영랑 영상 영웅 영원 영화 예술 예지 온유 우리
+우수 우정 우주 원인 유리 유연 유정 유지 육사 윤리 윤슬 은하 은혜 의지 이미 이상 이수 이슬 이용 이유 이제
+이하 이해 이후 인성 인자 인정 일상 자신 자연 자유 장미 장수 재능 재미 재원 재현 전진 정도 정리 정보 정상
+정성 정수 정원 정의 정화 제안 조국 조화 종교 주민 주연 주의 주인 주장 주제 준비 준수 지구 지금 지도 지성
+지수 지연 지용 지우 지원 지은 지음 지향 지형 지혜 진리 진솔 진실 진주 찬미 찬성 철학 초롱 초원 충성 태도
+태양 통일 평안 평화 하나 하늘 하루 한결 한글 한나 한별 한빛 한솔 해도 해리 해서 행복 현명 현실 현재 현지
+호연 화목 화해 효과 희망 희생
+""".split())
+# 띄어 쓰면 "한 나라", "이 시대"처럼 꾸미는 말로 읽히는 성.
+DETERMINER_SURNAMES = frozenset("한이전")
 
-    그룹1=이름, 그룹2=접미. 치환 시 접미(그룹2)는 그대로 보존해야 문장이
-    깨지지 않는다('하윤이는' -> 'S-XXXX이는', '이는'까지 삼키면 안 됨).
+_PARTICLES = "|".join(sorted(
+    ["은", "는", "이", "가", "을", "를", "과", "와", "의", "도", "만", "에게", "에게서",
+     "한테", "한테서", "께", "께서", "하고", "랑", "처럼", "보다", "부터", "까지", "마저",
+     "조차", "님", "군", "양", "나", "라고", "라는", "라", "며", "네"],
+    key=len, reverse=True))
+# 흔한 낱말에는 붙지 않는 꼬리. "하늘이는", "하늘에게", "하늘이한테"처럼 사람일 때만 쓴다.
+_PERSON_TAIL = (r"(?:이는|이가|이를|이도|이와|이의|이만|이?(?:에게|한테|께)(?:서|는|도|만)?)(?![가-힣])"
+                r"|쌤|샘|선배|누나|언니|오빠|형(?![가-힣])")
+_ANY_TAIL = rf"이?(?:{_PARTICLES}){{0,2}}(?![가-힣])"
+_WORD_TAIL = _ANY_TAIL.replace("하고|", "")  # '이수하고'처럼 낱말에 붙은 '하고'는 조사가 아니다
+_SUFFIX_TAIL = "|".join(re.escape(x) for x in GIVEN_NAME_HONORIFIC_SUFFIXES)
+
+
+def _full_name_patterns(name: str) -> list[re.Pattern]:
+    """전체 이름을 찾는 식. 그룹 1은 치환 뒤에도 남길 꼬리다.
+
+    붙여 쓴 이름은 어디에 있든 찾는다. 다만 두 글자 이름이 흔한 낱말이면
+    ('이슬'→'이슬비') 낱말 하나로 떨어져 있을 때만 찾는다. 띄어 쓴 이름은
+    앞말과 이어진 글자를 이름으로 읽지 않게 앞 경계를 본다('조사한 결과'의
+    '한 결'). 치환(pseudonymize_text)과 검사(scan_leak)가 함께 쓴다.
     """
-    suffix_alt = "|".join(re.escape(s) for s in GIVEN_NAME_HONORIFIC_SUFFIXES)
-    return re.compile(f"({_char_spaced_pattern(given)})({suffix_alt})")
+    solid, spaced = re.escape(name), _char_spaced_pattern(name)
+    if len(name) == 2:
+        first = standalone_name_pattern(name) if name in WORD_NAMES else re.compile(rf"{solid}()")
+        return [first, re.compile(rf"(?<![가-힣]){spaced}({_ANY_TAIL})")]
+    patterns = [re.compile(rf"{solid}()")]
+    if not (name[0] in DETERMINER_SURNAMES and name[1:] in WORD_NAMES):
+        patterns.append(re.compile(rf"(?<![가-힣]){spaced}()"))
+    return patterns
 
 
-def _sub_given_name_with_suffix(text: str, given: str, replacement: str):
-    """성 제외 이름을 접미 보존 조건으로 치환한다. 반환은 (결과, 치환건수)."""
-    pattern = _given_name_suffix_pattern(given)
-    return pattern.subn(lambda m: replacement + m.group(2), text)
+def standalone_name_pattern(name: str) -> re.Pattern:
+    """낱말로 떨어져 있는 이름을 찾는 식(조사는 붙어도 된다)."""
+    tail = _WORD_TAIL if name in WORD_NAMES else _ANY_TAIL
+    return re.compile(rf"(?<![가-힣]){re.escape(name)}({tail})")
+
+
+def _given_name_patterns(given: str) -> list[re.Pattern]:
+    """성을 뺀 이름을 찾는 식. 그룹 1은 치환 뒤에도 남길 꼬리다."""
+    solid = re.escape(given)
+    if given in WORD_NAMES:
+        return [re.compile(rf"(?<![가-힣]){solid}({_PERSON_TAIL})")]
+    return [re.compile(rf"{_char_spaced_pattern(given)}({_SUFFIX_TAIL})"),
+            re.compile(rf"(?<![가-힣]){solid}({_ANY_TAIL})")]
+
+
+def _sub_patterns(text: str, patterns, replacement: str):
+    """꼬리(그룹 1)를 남기고 치환한다. 반환은 (결과, 치환 건수)."""
+    total = 0
+    for pattern in patterns:
+        text, count = pattern.subn(lambda m: replacement + m.group(1), text)
+        total += count
+    return text, total
+
+
+def _found(text: str, patterns) -> bool:
+    return any(p.search(text) for p in patterns)
+
+
+def ambiguous_given_names(roster: dict) -> list[str]:
+    """자동으로 가리지 못하는 이름(성을 빼면 흔한 낱말인 이름)을 명렬 순서로 돌려준다."""
+    out: list[str] = []
+    for student in roster.get("students", []):
+        given = str(student.get("이름", ""))[1:]
+        if len(given) >= 2 and given in WORD_NAMES and given not in out:
+            out.append(given)
+    return out
+
+
+def ambiguous_pattern(given: str) -> re.Pattern:
+    """이름인지 낱말인지 알 수 없는 자리를 찾는 식(꼬리는 그룹 1)."""
+    return re.compile(rf"(?<![가-힣]){re.escape(given)}((?:아|야|이랑|{_WORD_TAIL})(?![가-힣]))")
 
 
 def _cell_text(c) -> str:
@@ -553,21 +622,11 @@ def pseudonymize_text(text: str, roster: dict, mapping: dict, owner_id=None):
     이름, '301 01'처럼 숫자 사이에 공백을 넣어 쓴 학번도 놓치지 않는다. 학번은
     숫자 경계를 유지해 '101010' 같은 무관한 숫자열은 그대로 보존한다.
 
-    성 제외 이름(FIX B, 실측으로 범위 축소): 명렬 이름이 3자 이상이면 성을 뺀
-    나머지(2자 이상, 예: '김하윤' -> '하윤')를 치환 대상에 추가하되, **인명
-    전용 접미(호칭 조사: 이는/이가/이를/아/야/쌤/선배 등, GIVEN_NAME_HONORIFIC_
-    SUFFIXES)가 뒤따를 때만** 치환한다 — '하윤이는'은 치환하지만 맨몸 '하윤'은
-    건드리지 않는다. 실제 학생 답안 69,034자 실측에서 성 제외 이름이 맨몸으로
-    등장한 4건은 전부 시어·일반어 충돌(예: 성 제외 이름이 '하늘'인 경우
-    "하늘을 우러러")이었고 조사 동반 등장은 0건이었다 — 맨몸까지 치환하면
-    골든리포트 §5의 결함 #3('봄봄' -> 'S-7880S-7880')과 같은 종류의 품질
-    훼손만 낳고 얻는 것이 없다. 접미는 치환 후에도 보존한다('하윤이는' ->
-    'S-XXXX이는', 접미까지 삼키면 문장이 깨진다). 2자 이름(예: '박봄')은 성을
-    빼면 1자('봄')가 되므로 추가하지 않는다(1자 이름 차단 원칙과 동일 —
-    일반명사·작품명 오탐 방지). **반드시 전체 이름을 먼저, 성 제외 이름을 그
-    다음에 치환한다** — 순서가 뒤집히면 '김'+토큰처럼 성 글자가 홀로 남는
-    잔재가 생긴다. 전체 이름 자체는 오탐 위험이 없으므로 지금처럼 맨몸으로도
-    치환한다(이번 범위 축소는 성 제외 형태에만 적용).
+    성 제외 이름: 명렬 이름이 3자 이상이면 성을 뺀 나머지('하윤')도 가린다.
+    뒤에 조사가 붙거나 홀로 쓰인 낱말일 때만 가리고, 꼬리(조사)는 남긴다.
+    흔한 낱말과 같은 이름(WORD_NAMES, '하늘')은 사람에게만 붙는 조사가 있을
+    때만 가리며, 나머지는 ambiguous_pattern으로 세어 교사가 정한다. 전체 이름을
+    먼저, 성 제외 이름을 다음에 치환해야 '김'+토큰 잔재가 남지 않는다.
     """
     warnings: list[str] = []
     out = text
@@ -592,7 +651,7 @@ def pseudonymize_text(text: str, roster: dict, mapping: dict, owner_id=None):
         if len(name) < 2:
             # 1자 이름('봄' 등 일반명사와 충돌)은 치환하지 않는다 — 작품명 등
             # 무관한 단어를 파괴하는 것이 실명 노출보다 더 심각한 품질 훼손이다.
-            if _name_pattern(name).search(out):
+            if name in out:
                 warnings.append(SHORT_NAME_WARNING)
             continue
 
@@ -606,20 +665,17 @@ def pseudonymize_text(text: str, roster: dict, mapping: dict, owner_id=None):
             # 치환. 과소탐 방지 — 개인정보 누락이 최악. 한글은 조사로 어절 경계가
             # 흐려지므로 경계 검사를 하면 안 됨). 반드시 이 치환이 먼저 끝나야
             # 성 제외 이름 치환에서 '김'+토큰 잔재가 남지 않는다.
-            out, count = _name_pattern(name).subn(token, out)
+            out, count = _sub_patterns(out, _full_name_patterns(name), token)
             if count > 0:
                 warnings.append(f"본문에서 이름 '{name}'을 토큰으로 치환함(학번 {sid}, {count}회)")
             if given:
-                # 성 제외 이름은 인명 전용 접미(호칭 조사)가 뒤따를 때만 치환한다
-                # — 맨몸 등장은 시어·일반어와 충돌 위험이 실재하므로 건드리지
-                # 않는다(실측 근거). 접미는 보존한다.
-                out, count2 = _sub_given_name_with_suffix(out, given, token)
+                out, count2 = _sub_patterns(out, _given_name_patterns(given), token)
                 if count2 > 0:
                     warnings.append(f"본문에서 성 제외 이름 '{given}'을 토큰으로 치환함(학번 {sid}, {count2}회)")
             continue
 
         # 자신이 아닌 명렬 이름(동명이인 포함) — 남의 토큰이 아니라 중립어로 치환
-        out, count = _name_pattern(name).subn("급우", out)
+        out, count = _sub_patterns(out, _full_name_patterns(name), "급우")
         if count > 0:
             if mapping.get("map", {}).get(sid) is not None:
                 warnings.append(f"본문에서 급우 이름 '{name}'을 급우로 치환함(학번 {sid}, {count}회)")
@@ -628,7 +684,7 @@ def pseudonymize_text(text: str, roster: dict, mapping: dict, owner_id=None):
                 # 나오면 실명이 그대로 전송되므로 중립 대체어로 치환한다.
                 warnings.append(f"본문에서 미제출자 이름 '{name}'을 급우로 치환함")
         if given:
-            out, count2 = _sub_given_name_with_suffix(out, given, "급우")
+            out, count2 = _sub_patterns(out, _given_name_patterns(given), "급우")
             if count2 > 0:
                 if mapping.get("map", {}).get(sid) is not None:
                     warnings.append(f"본문에서 급우 이름(성 제외) '{given}'을 급우로 치환함(학번 {sid}, {count2}회)")
@@ -666,12 +722,9 @@ def scan_leak(text: str, roster: dict, scope: str = "구조"):
     못 잡으면 게이트가 새는 셈이라 pseudonymize_text와 같은 관용도를 쓴다.
     이름은 구조 필드에서만 FAIL이고 본문에서는 WARN이다 — 일반명사와 겹치는
     이름('봄' 등)은 원리적으로 100% 탐지가 불가능하므로 게이트로 삼지 않는다.
-    성 제외 이름(3자 이상 이름의 나머지, 예: '하윤')은 인명 전용 접미(호칭
-    조사)가 뒤따를 때만 검사한다 — pseudonymize_text의 치환 조건과 반드시
-    일치시킨다(치환은 안 하는데 검사만 하면, 혹은 그 반대면 게이트가 새거나
-    무의미한 경고가 남발된다). 맨몸 등장은 시어·일반어 충돌 실측 근거로
-    검사하지 않는다. 접미가 있어 검사 대상이 되어도 스코프와 무관하게 항상
-    WARN이다(FAIL 아님, FIX B) — 오탐 위험이 여전히 남기 때문이다.
+    성 제외 이름은 pseudonymize_text와 같은 식으로 찾는다(치환 조건과 검사
+    조건이 다르면 게이트가 새거나 무의미한 경고가 쌓인다). 오탐 위험이 남아
+    스코프와 무관하게 WARN이다.
     """
     issues: list[tuple[str, str, str]] = []
     for sid in {str(s.get("학번", "")) for s in roster.get("students", [])}:
@@ -683,11 +736,11 @@ def scan_leak(text: str, roster: dict, scope: str = "구조"):
     for name in {s.get("이름", "") for s in roster.get("students", [])}:
         if not name:
             continue
-        if _name_pattern(name).search(text):
+        if _found(text, _full_name_patterns(name)):
             issues.append((level, "NAME_LEAK", f"이름 '{name}' 노출({scope})"))
         if len(name) >= 3:
             given = name[1:]
-            if _given_name_suffix_pattern(given).search(text):
+            if _found(text, _given_name_patterns(given)):
                 issues.append(("WARN", "NAME_LEAK", f"성 제외 이름 '{given}' 노출({scope})"))
     # 이메일 — 로마자 실명이 든 채 명렬 치환을 통과하는 실측 경로. 치환이 먼저
     # 막지만, 검사 없이 치환만 있으면 게이트가 새는 셈이라 여기서도 잡는다.
@@ -2336,6 +2389,7 @@ def _cmd_answers(args) -> int:
     out_items = []
     excluded = 0
     total_warnings = 0
+    class_by_sid = {str(s.get("학번")): str(s.get("반") or "").strip() for s in roster.get("students", [])}
     for sid, body in pairs:
         token = mapping.get("map", {}).get(str(sid))
         if token is None:
@@ -2345,7 +2399,8 @@ def _cmd_answers(args) -> int:
         full_body = f"[제목] {title}\n\n{body}" if title else body
         text, warnings = pseudonymize_text(full_body, roster, mapping, owner_id=str(sid))
         total_warnings += len(warnings)
-        out_items.append({"토큰": token, "본문": text})
+        out_items.append({"토큰": token, "본문": text,
+                          **({"반": class_by_sid[str(sid)]} if class_by_sid.get(str(sid)) else {})})
 
     leak_count = 0
     for item in out_items:
@@ -3024,13 +3079,23 @@ def _cmd_destroy(args) -> int:
     return 0
 
 
+def _has_identifier(text: str, roster: dict) -> bool:
+    """확정본에 남으면 안 되는 이름·학번·토큰·이메일이 있는지 본다."""
+    from verify_seteuk import name_issues
+
+    names = [str(s.get("이름") or "") for s in roster.get("students", [])]
+    return bool(scan_token_residue(text) or scan_id_in_narrative(text, roster)
+                or EMAIL_PATTERN.search(text)
+                or any(level == "FAIL" for level, _code, _message in name_issues(text, names)))
+
+
 def _cmd_export_final(args) -> int:
     """교사 검수본을 초안과 같은 양식의 확정본 엑셀로 저장한다.
 
     검수본은 실명 산출물이라 에이전트가 열 수 없다 — 이 명령이 로컬에서 읽고
     화면에는 인원과 건수만 낸다.
     """
-    from verify_seteuk import write_xlsx_file, xlsx_path
+    from verify_seteuk import check_text, write_xlsx_file, xlsx_path
 
     try:
         reviewed = _read_json(args.input)
@@ -3056,6 +3121,22 @@ def _cmd_export_final(args) -> int:
         print(f"저장 차단: 처리하지 않은 재작성 요청이 {pending}건 있습니다. "
               "검수를 마치거나 요청을 취소한 뒤 다시 실행하세요.")
         return 1
+    leaked = sum(1 for s in students if _has_identifier(str(s.get("세특") or ""), roster))
+    if leaked:
+        print(f"저장 차단: 세특에 이름·학번·토큰이 남은 학생이 {leaked}명 있습니다. "
+              "검수 화면에서 지운 뒤 다시 저장하세요.")
+        return 1
+    if any("검수완료" not in s for s in students):
+        unfinished = "검수를 마쳤는지 알 수 없는 검수본입니다."
+    else:
+        unread = sum(1 for s in students if not s["검수완료"])
+        waiting = sum(int(s.get("미확인") or 0) for s in students)
+        unfinished = (f"검수를 마치지 않은 학생 {unread}명, 교사가 정하지 않은 문장 {waiting}건이 있습니다."
+                      if unread or waiting else "")
+    if unfinished and not args.teacher_confirmed:
+        print(f"저장 차단: {unfinished} 검수 화면에서 마친 뒤 다시 실행하세요. "
+              "교사가 이대로 확정한다고 말했으면 --teacher-confirmed를 붙입니다.")
+        return 1
     out = xlsx_path(args.out, profile, "확정본")
     if os.path.exists(out):
         print("같은 이름의 확정본이 이미 있습니다. 직접 고친 내용이 있을 수 있어 덮어쓰지 않았습니다. "
@@ -3064,14 +3145,75 @@ def _cmd_export_final(args) -> int:
     write_xlsx_file(reviewed, {}, out)
     blank = sum(1 for s in students if not str(s.get("세특") or "").strip())
     print(f"확정본 저장: {len(classes)}개 반 {len(students)}명, 세특이 빈 학생 {blank}명")
+    if unfinished:
+        print(f"교사 확인으로 저장함: {unfinished}")
+    codes = [code for s in students for level, code, _ in
+             check_text(str(s.get("세특") or ""), profile, exempt=True)[1] if level == "FAIL"]
+    if codes:
+        print(f"확인할 점: 분량 상한 초과 {codes.count('BYTE_OVER')}명, "
+              f"금지 어휘·문자 {len(codes) - codes.count('BYTE_OVER')}건")
     print(f"저장 위치: {out}")
     return 0
+
+
+def _evidence_failures(draft: dict, work: Path) -> tuple[dict[str, int], bool]:
+    """초안의 근거 표시를 매핑과 같은 폴더의 토큰본·관찰메모와 대조한다.
+
+    반환은 (코드별 FAIL 건수, 토큰본이 있어 원문까지 대조했는지)다. 검증 명령을
+    건너뛰거나 --sources를 빠뜨려도 근거 없는 문장이 실명 초안이 되지 않게 한다.
+    """
+    from verify_seteuk import _texts_by_token, validate_pair_coverage, validate_pair_spans
+
+    answers, memos = work / "토큰본.json", work / "관찰메모.json"
+    sources = _texts_by_token(answers, ("제목", "본문")) if answers.is_file() else None
+    memo_texts = _texts_by_token(memos, ("메모",)) if memos.is_file() else None
+    counts: dict[str, int] = {}
+    for cls in draft.get("classes", []):
+        for student in cls.get("students", []):
+            token = str(student.get("토큰", ""))
+            issues = validate_pair_coverage(student) + validate_pair_spans(
+                student,
+                answer=None if sources is None else sources.get(token, ""),
+                memo=None if memo_texts is None else memo_texts.get(token, ""))
+            for level, code, _message in issues:
+                if level == "FAIL":
+                    counts[code] = counts.get(code, 0) + 1
+    return counts, sources is not None
+
+
+def _group_by_roster(classes: list[dict], roster: dict) -> tuple[list[dict], int]:
+    """명렬의 반과 순서로 다시 묶는다. 반환은 (반 목록, 반이 바로잡힌 인원)이다."""
+    listed = {str(x.get("학번", "")): (i, str(x.get("반") or "").strip())
+              for i, x in enumerate(roster.get("students", []))}
+    drafted = [(c.get("name", ""), x) for c in classes for x in c["students"]]
+    if any(not listed.get(x["학번"], (0, ""))[1] for _name, x in drafted):
+        return classes, 0  # 반 정보가 없는 명렬 — 초안의 반을 그대로 쓴다
+    drafted.sort(key=lambda pair: listed[pair[1]["학번"]][0])
+    groups: dict[str, list] = {}
+    moved = 0
+    for name, student in drafted:
+        group = listed[student["학번"]][1]
+        moved += group != name
+        groups.setdefault(group, []).append(student)
+    return [{"name": name, "students": members} for name, members in groups.items()], moved
 
 
 def _cmd_finalize(args) -> int:
     draft = _read_json(args.input)
     roster = _read_json(args.roster)
     mapping = _read_json(args.mapping)
+
+    if not any(cls.get("students") for cls in draft.get("classes", [])):
+        print("재결합 실패: 초안에 학생이 없습니다. manage_run.py merge로 만든 토큰 초안인지 확인하세요.")
+        return 1
+    failures, compared = _evidence_failures(draft, Path(args.mapping).parent)
+    if failures:
+        listed = ", ".join(f"{code} {count}건" for code, count in sorted(failures.items()))
+        print(f"재결합 중단: 근거 표시에 문제가 있습니다({listed}). "
+              "verify_seteuk.py로 토큰 초안을 검증해 고친 뒤 다시 실행하세요.")
+        return 1
+    if not compared:
+        print("근거 구절의 원문 대조는 하지 못했습니다(매핑과 같은 폴더에 토큰본.json 없음).")
 
     token_to_sid = {t: s for s, t in mapping.get("map", {}).items()}
     sid_to_name = {str(s.get("학번", "")): s.get("이름", "") for s in roster.get("students", [])}
@@ -3097,8 +3239,11 @@ def _cmd_finalize(args) -> int:
             restored += 1
         new_classes.append({"name": cls.get("name", ""), "students": new_students})
 
+    new_classes, moved = _group_by_roster(new_classes, roster)
     _write_json({"classes": new_classes}, args.out)
     print(f"재결합: {restored}명 복원 완료.")
+    if moved:
+        print(f"반 이름은 명렬을 따랐습니다(초안과 달랐던 학생 {moved}명).")
     return 0
 
 
@@ -3196,7 +3341,7 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
     """
     profile = profile or {}
     target = int(profile.get("목표바이트", 700))
-    from verify_seteuk import byte_limit
+    from verify_seteuk import byte_limit, unpaired_sentences
     limit = byte_limit(profile)
     activity = profile.get("활동명") or mapping.get("활동") or ""
 
@@ -3285,9 +3430,18 @@ def build_review_bundle(drafts: dict, mapping: dict, sources: dict | None = None
             # 이걸 싣지 않으면 검수 화면의 짝 표시(이 도구의 핵심 장치)가 실전에서
             # 항상 0명이 된다(엣지 실측 — 리허설의 짝은 수동 주입이었다).
             pairs, unpaired, semantic = _normalize_review_contract(s)
+            for item in pairs + unpaired:
+                # 승인은 교사만 한다. 초안에 적혀 온 승인 표시는 믿지 않는다.
+                if isinstance(item, dict) and item.get("상태") == "교사승인":
+                    item["상태"] = "승인대기"
+            if not entry["예외"]:
+                # 근거 표시가 없는 문장은 조용히 지나가지 않게 교사가 정할 항목으로 올린다.
+                unpaired += [{"id": f"AUTO-{i}", "세특": sentence, "상태": "승인대기",
+                              "설명": "근거 표시가 없는 문장"}
+                             for i, sentence in enumerate(unpaired_sentences(s), start=1)]
             if "짝" in s:
                 entry["짝"] = pairs
-            if "짝없음" in s:
+            if unpaired or "짝없음" in s:
                 entry["짝없음"] = unpaired
                 for item in unpaired:
                     if isinstance(item, str):
@@ -3618,6 +3772,9 @@ def main(argv=None) -> int:
     p_final.add_argument("--out", required=True,
                          help="저장할 폴더. 파일 이름은 '<활동명> 세특 확정본.xlsx'가 된다"
                               "(.xlsx 경로를 주면 그 이름을 쓴다)")
+    p_final.add_argument("--teacher-confirmed", action="store_true",
+                         help="검수를 마치지 않은 학생이나 정하지 않은 문장이 있어도 저장한다. "
+                              "교사가 대화에서 이대로 확정한다고 말했을 때만 쓴다")
     p_final.set_defaults(func=_cmd_export_final)
 
     p_review = sub.add_parser("review-bundle", help="브라우저 검수용 번들 생성(실명 산출물)")

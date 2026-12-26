@@ -118,7 +118,7 @@ def test_stdout_has_counts_notice_and_no_names(tmp_path):
     assert_no_names(proc.stderr)
     assert "2명" in proc.stdout
     assert "이 파일에는 실명이 들어 있습니다 — 활동 폴더에만 두세요" in proc.stdout
-    assert "창을 닫으면 고치던 내용이 사라집니다. 저장 단추를 눌러야 파일로 남습니다" in proc.stdout
+    assert "고친 내용이 자동으로 저장됩니다" in proc.stdout
 
 
 # ---------------------------------------------------------------------------

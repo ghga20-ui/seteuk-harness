@@ -58,9 +58,9 @@ ACTIVITY_RAW_PII_PATTERNS = (
 # 준비 이력이 없는 활동 폴더에서는 이름만으로 안전하다고 볼 수 있는 자료만 연다.
 RAW_DATA_SUFFIXES = {
     ".xlsx", ".xls", ".xlsm", ".csv", ".tsv", ".hwp", ".hwpx", ".docx", ".pdf",
-    ".png", ".jpg", ".jpeg", ".txt",
+    ".png", ".jpg", ".jpeg", ".txt", ".html", ".htm", ".doc", ".rtf",
 }
-REFERENCE_NAME_RE = re.compile(r"안내|루브릭|평가기준|채점기준|평가계획|문항|활동지|양식|^requirements\.txt$")
+REFERENCE_NAME_RE = re.compile(r"안내|루브릭|평가기준|채점기준|평가계획|^requirements\.txt$")
 PRIVATE_ROLES = {"population", "answer", "evaluation", "observation"}
 
 ACTIVITY_MARKER = ".세특활동진행중.json"
@@ -90,7 +90,6 @@ WHITELISTED_SCRIPTS = (
     "make_review_html.py",
     "serve_review.py",
     "mask_images.py",
-    "extract_sources.py",
     "pii_guard_hook.py",
 )
 
@@ -120,6 +119,12 @@ NON_READING_COMMANDS = {
     "invoke-item", "ii",
 }
 LISTING_COMMANDS = {"ls", "dir", "gci", "get-childitem", "find", "tree"}
+COPY_COMMANDS = {"cp", "mv", "copy-item", "move-item"}
+# 셸 안에서 다른 셸을 부르거나 괄호·대입 안에서 목록을 보는 형태.
+NESTED_SHELL_RE = re.compile(
+    r"^\s*(?:cmd(?:\.exe)?\s+/[ck]|(?:ba|z)?sh\s+-\w*c|(?:powershell|pwsh)(?:\.exe)?(?:\s+-\w+)*?\s+-c(?:ommand)?)\s+(.+)$",
+    re.IGNORECASE | re.DOTALL)
+NESTED_LISTING_RE = re.compile(r"[(=]\s*((?:ls|dir|gci|get-childitem|find|tree)\b[^)]*)", re.IGNORECASE)
 SEARCH_COMMANDS = {"grep", "rg", "findstr", "select-string", "sls", "ag"}
 # 로컬 검수·준비 서버 주소. 서버 토큰은 항상 이 접두어로 시작한다.
 LOCAL_SERVER_TOKEN_RE = re.compile(r"seteuk-[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])")
@@ -281,8 +286,10 @@ def _raw_file_reason(path: Path) -> str | None:
             prepared = True
         except (OSError, ValueError, AttributeError, TypeError):
             pass
-        # 준비가 끝났으면 교사가 정한 역할을 따르고, 그 전에는 안내문류만 연다.
-        private = bool(roles & PRIVATE_ROLES) if prepared else not REFERENCE_NAME_RE.search(name)
+        # 준비가 끝났으면 교사가 정한 역할을 따른다. 역할이 없거나 나중에 넣은 파일과
+        # 준비 전의 파일은 안내문류만 연다.
+        private = (bool(roles & PRIVATE_ROLES) if prepared and roles
+                   else not REFERENCE_NAME_RE.search(name))
     if not private:
         return None
     return (
@@ -474,6 +481,29 @@ def check_shell_command(cmd: str, cwd_str: str) -> str | None:
     return None
 
 
+def _copy_reason(words: list[str], cwd: Path) -> str | None:
+    """원본을 활동 폴더 밖으로 옮기거나 복사하면 보호가 풀리므로 막는다."""
+    named_dest = next((words[i + 1] for i, w in enumerate(words[:-1])
+                       if w.lower() in {"-destination", "-t", "--target-directory"}), None)
+    plain = [w for w in words[1:] if not w.startswith("-") and w != named_dest]
+    dest = named_dest or (plain.pop() if len(plain) > 1 else None)
+    if dest is None:
+        return None
+    try:
+        if _activity_root(Path(os.path.abspath(_shell_path(dest, cwd)))) is not None:
+            return None
+        for word in plain:
+            path = _shell_path(word, cwd)
+            found = glob.glob(str(path), recursive=True)[:WALK_LIMIT] if re.search(r"[*?\[]", word) else [str(path)]
+            for target in map(Path, found):
+                if _search_dir_reason(target) if target.is_dir() else check_file_read(str(target)):
+                    return ("개인정보 보호 차단: 학생 자료를 활동 폴더 밖으로 옮기거나 복사할 수 없습니다. "
+                            "필요하면 교사가 직접 옮겨야 합니다.")
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return None
+
+
 def _inline_reason(segment: str, cwd: Path) -> str | None:
     """인라인 코드의 따옴표 안에 적힌 자료 파일과 폴더 목록 함수를 검사한다."""
     for quote in "\"'":
@@ -506,6 +536,20 @@ def _check_segment(segment: str, piped: bool, cwd: Path, named: bool = False) ->
     if LOCAL_SERVER_TOKEN_RE.search(segment) and command not in {"start", "start-process", "explorer"}:
         return LOCAL_SERVER_REASON, cwd
 
+    inner = NESTED_SHELL_RE.match(segment)
+    if inner:
+        body = inner.group(1).strip()
+        if body[:1] in "\"'" and body[-1:] == body[:1]:
+            body = body[1:-1]
+        reason = check_shell_command(body, str(cwd))
+        if reason:
+            return reason, cwd
+    if command not in LISTING_COMMANDS:
+        for listed in NESTED_LISTING_RE.findall(segment):
+            reason, _ = _check_segment(listed, False, cwd, named)
+            if reason:
+                return reason, cwd
+
     match = SHELL_ALWAYS_SENSITIVE.search(segment)
     if match and (named or _refers_to_seteuk_folder(segment, cwd)):
         return (
@@ -525,6 +569,11 @@ def _check_segment(segment: str, piped: bool, cwd: Path, named: bool = False) ->
                     "열 수 없습니다. pseudonymize.py(roster/issue/answers/score/memo)를 사용하세요."
                 ), cwd
         reason = _inline_reason(segment, cwd)
+        if reason:
+            return reason, cwd
+
+    if command in COPY_COMMANDS:
+        reason = _copy_reason(words, cwd)
         if reason:
             return reason, cwd
 

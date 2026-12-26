@@ -183,6 +183,12 @@ def _candidate_files(root: Path) -> list[Path]:
     return sorted(files, key=lambda p: _safe_rel(p, root).casefold())
 
 
+def _unreadable_count(root: Path) -> int:
+    """준비실이 읽지 못하는 형식이라 목록에서 빠진 파일 수(.csv 등). 이름은 밝히지 않는다."""
+    return sum(1 for path in root.rglob("*") if path.is_file() and not _is_skipped(path, root)
+               and path.suffix and path.suffix.lower() not in SUPPORTED_SUFFIXES)
+
+
 def _file_signature(path: Path, root: Path) -> str:
     stat = path.stat()
     raw = f"{_safe_rel(path, root)}\0{stat.st_size}\0{stat.st_mtime_ns}"
@@ -318,8 +324,9 @@ def _document_roles(path: Path) -> list[str]:
     name = path.stem.replace(" ", "")
     if any(word in name for word in OBSERVATION_WORDS):
         return ["observation"]
-    if any(word in name for word in REFERENCE_WORDS):
-        return ["reference"]
+    if any(word in name for word in REFERENCE_WORDS) and not any(
+            word in name for word in ("답안", "제출", "산출물", "보고서")):
+        return ["reference"]  # "과제 제출물"은 참고 자료가 아니라 답안이다
     if any(word in name for word in EVALUATION_WORDS):
         return ["evaluation"]
     return ["answer"]
@@ -1337,6 +1344,7 @@ def tokenize_answers_from_manifest(
         pseudonymize._write_json(mapping, map_path)
         issued_count = len(mapping.get("map", {}))
 
+        class_by_sid = {normalize_student_id(s.get("학번")): s.get("반") or "" for s in roster.get("students", [])}
         out_items = []
         for sid, parts in extracted_by_sid.items():
             token = mapping.get("map", {}).get(sid)
@@ -1345,7 +1353,7 @@ def tokenize_answers_from_manifest(
             combined = "\n\n".join(parts)
             masked, warns = pseudonymize.pseudonymize_text(combined, roster, mapping, owner_id=sid)
             name_warnings += len(warns)
-            entry = {"토큰": token, "본문": masked}
+            entry = {"토큰": token, "반": class_by_sid.get(sid, ""), "본문": masked}
             if sid in transcribed:
                 entry.update({"신뢰도": "자동전사", "판독주의": _reading_notes(masked, transcribed[sid])})
             out_items.append(entry)
@@ -1365,6 +1373,10 @@ def tokenize_answers_from_manifest(
             for it in out_items:
                 merged[it["토큰"]] = it
             out_items = list(merged.values())
+        # 반과 학생 순서를 명렬대로 맞춘다.
+        order = {mapping["map"].get(normalize_student_id(s.get("학번"))): i
+                 for i, s in enumerate(roster.get("students", []))}
+        out_items.sort(key=lambda it: order.get(it["토큰"], len(order)))
         pseudonymize._write_json({"items": out_items}, tok_path)
         processed_count = len(out_items)
 
@@ -1897,7 +1909,7 @@ def _normalize_form(raw) -> dict:
         out = {key: [list(_parse_box(",".join(str(v) for v in box))) for box in value.get(key) or []]
                for key in ("답안", "이름")}
         if not out["답안"] and not out["이름"]:
-            raise ValueError("답안 칸이나 이름 칸을 하나 이상 그려 주세요.")
+            raise ValueError("답안 칸이나 이름·학번 칸을 하나 이상 그려 주세요.")
         return out
 
     if not isinstance(raw, dict):
@@ -2273,7 +2285,7 @@ def _commit_mask_assignments(root: Path, class_pages: dict, form: dict, assignme
 
     summary = {
         "확정완료": True,
-        "보내는범위": "답안 칸만" if form["첫쪽"]["답안"] else "이름 칸만 가린 쪽 전체",
+        "보내는범위": "답안 칸만" if form["첫쪽"]["답안"] else "이름·학번 칸만 가린 쪽 전체",
         "제외한쪽수": excluded,
         "반별현황": class_counts,
         "총제출학생수": len(submitted_sids),
@@ -2532,6 +2544,112 @@ def merge_transcriptions_from_manifest(activity_dir, inputs: list[str]) -> dict:
     return result
 
 
+NAME_CHECK_FILES = (("토큰본.json", ("제목", "본문")), ("관찰메모.json", ("메모",)))
+
+
+def _word_like_names(work: Path) -> list[dict]:
+    """이름인지 낱말인지 알 수 없어 가리지 않은 말을 명렬 순서로 센다(실명 포함, 로컬 전용)."""
+    roster_path = work / "명렬.json"
+    if not roster_path.is_file():
+        return []
+    texts = []
+    for filename, keys in NAME_CHECK_FILES:
+        if (work / filename).is_file():
+            items = pseudonymize._read_json(work / filename).get("items", [])
+            texts += [str(item[key]) for item in items for key in keys if item.get(key)]
+    found = []
+    for given in pseudonymize.ambiguous_given_names(pseudonymize._read_json(roster_path)):
+        pattern = pseudonymize.ambiguous_pattern(given)
+        hits = [(text, m) for text in texts for m in pattern.finditer(text)]
+        if hits:
+            found.append({"낱말": given, "횟수": len(hits), "예": [
+                " ".join(text[max(0, m.start() - 18):m.end() + 18].split()) for text, m in hits[:3]]})
+    return found
+
+
+def _name_check_html(found: list[dict]) -> str:
+    from html import escape
+
+    rows = "\n".join(
+        f"      <tr><td>{i}</td><td>{escape(x['낱말'])}</td><td>{x['횟수']}</td>"
+        f"<td>{'<br>'.join(escape(example) for example in x['예'])}</td></tr>"
+        for i, x in enumerate(found, start=1))
+    return f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이름 확인</title>
+<style>
+  body {{ margin: 2.5rem auto; max-width: 46rem; padding: 0 1.25rem; background: #fff; color: #1a1a1a;
+         font: 1rem/1.6 "Wanted Sans Variable", "Wanted Sans", "Malgun Gothic", sans-serif;
+         word-break: keep-all; overflow-wrap: break-word; }}
+  h1 {{ font-size: 1.4rem; text-wrap: balance; }}
+  p {{ text-wrap: pretty; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 1.25rem; }}
+  th, td {{ padding: .6rem .5rem; border-bottom: 1px solid #e3e3e3; text-align: left; vertical-align: top; }}
+  th {{ white-space: nowrap; }}
+</style>
+</head>
+<body>
+  <h1>이름 확인</h1>
+  <p>학생 이름이면 해당 번호를 대화창에 입력</p>
+  <table>
+    <thead><tr><th>번호</th><th>낱말</th><th>횟수</th><th>쓰인 곳</th></tr></thead>
+    <tbody>
+{rows}
+    </tbody>
+  </table>
+</body>
+</html>
+"""
+
+
+def check_names(activity_dir, hide: str | None = None) -> dict:
+    """흔한 낱말과 같은 이름을 교사가 화면에서 보고 번호로 가린다. 반환값에는 이름을 넣지 않는다."""
+    root = Path(activity_dir).resolve()
+    work, page = _work_dir(root), root / OUTPUT_DIR_NAME / "확인_이름.html"
+    found = _word_like_names(work)
+    if not found:
+        page.unlink(missing_ok=True)
+        return {"확인할이름": 0}
+    if not hide:
+        _write_private_text(_name_check_html(found), page)
+        return {"확인할이름": len(found), "확인화면": str(page),
+                "다음": "교사가 화면을 보고 이름인 번호를 알려 주면 --hide 번호(또는 all)로 가립니다."}
+
+    if hide.strip().lower() == "all":
+        chosen = set(range(1, len(found) + 1))
+    else:
+        parts = [x.strip() for x in hide.split(",") if x.strip()]
+        if not parts or not all(x.isdigit() and 1 <= int(x) <= len(found) for x in parts):
+            raise ValueError(f"--hide에는 1부터 {len(found)}까지의 번호나 all을 쓰세요.")
+        chosen = {int(x) for x in parts}
+    givens = [found[i - 1]["낱말"] for i in sorted(chosen)]
+    names = {str(s.get("학번")): str(s.get("이름") or "")
+             for s in pseudonymize._read_json(work / "명렬.json").get("students", [])}
+    owners = {token: names.get(str(sid), "")[1:]
+              for sid, token in (pseudonymize.load_mapping(work / "매핑.json") or {}).get("map", {}).items()}
+    hidden = 0
+    for filename, keys in NAME_CHECK_FILES:
+        path = work / filename
+        if not path.is_file():
+            continue
+        data = pseudonymize._read_json(path)
+        for item in data.get("items", []):
+            token = item.get("토큰")
+            for given in givens:
+                word = token if token and owners.get(token) == given else "급우"
+                pattern = pseudonymize.ambiguous_pattern(given)
+                for key in keys:
+                    if item.get(key):
+                        item[key], count = pattern.subn(lambda m: word + m.group(1), str(item[key]))
+                        hidden += count
+        pseudonymize._write_json(data, path)
+    page.unlink(missing_ok=True)
+    return {"가린이름": len(givens), "가린횟수": hidden}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="세특 활동 준비실 — 자료 분류·학생 연결·AI용 요약")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2593,6 +2711,10 @@ def build_parser() -> argparse.ArgumentParser:
     command = sub.add_parser("merge-transcriptions", help="전사 토큰본들을 명렬·점수와 결합하고 본문 잔여 실명·학번을 재검사한다")
     command.add_argument("--activity", required=True, help="교사가 지정한 활동 폴더")
     command.add_argument("--input", action="append", required=True, help="전사 JSON 파일 경로(반복 지정)")
+
+    command = sub.add_parser("check-names", help="흔한 낱말과 같아 가리지 않은 이름을 교사 화면으로 보여 주고, 번호로 가린다")
+    command.add_argument("--activity", required=True, help="교사가 지정한 활동 폴더")
+    command.add_argument("--hide", help="교사가 이름이라고 알려 준 번호(예: 2,5) 또는 all")
     return parser
 
 
@@ -2613,6 +2735,13 @@ def main(argv=None) -> int:
         sys.stderr.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
     _mark_activity(args.activity)
+
+    def show(result: dict) -> None:
+        unsure = len(_word_like_names(_work_dir(Path(args.activity).resolve())))
+        if unsure:
+            result["이름확인필요"] = unsure  # check-names로 교사에게 묻는다
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+
     if args.command == "scan":
         try:
             result = scan_activity(args.activity)
@@ -2622,6 +2751,10 @@ def main(argv=None) -> int:
         warning_count = sum(bool(source.get("warnings")) for source in result["sources"])
         print(f"활동 준비 탐색: 파일 {result['file_count']}개, 자료 묶음 {result['source_count']}개, "
               f"확인 필요 묶음 {warning_count}개")
+        unreadable = _unreadable_count(Path(args.activity).resolve())
+        if unreadable:
+            print(f"읽지 못하는 형식의 파일 {unreadable}개는 제외했습니다. 답안이나 채점표라면 xlsx, hwpx, pdf로 "
+                  "다시 저장하도록 교사에게 알려 주세요.")
         return 0
     if args.command == "status":
         try:
@@ -2655,7 +2788,7 @@ def main(argv=None) -> int:
         except ValueError as exc:
             print(str(exc))
             return 1
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        show(result)
         return 0
     if args.command == "tokenize-score":
         try:
@@ -2674,7 +2807,7 @@ def main(argv=None) -> int:
         except ValueError as exc:
             print(str(exc))
             return 1
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        show(result)
         return 0
     if args.command == "mask-pages":
         try:
@@ -2705,13 +2838,21 @@ def main(argv=None) -> int:
             open_browser=not args.no_open,
             port=args.port,
         )
+    if args.command == "check-names":
+        try:
+            result = check_names(args.activity, hide=args.hide)
+        except ValueError as exc:
+            print(str(exc))
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "merge-transcriptions":
         try:
             result = merge_transcriptions_from_manifest(args.activity, args.input)
         except ValueError as exc:
             print(str(exc))
             return 1
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        show(result)
         return 0
     return serve_preparation(args.activity, open_browser=not args.no_open,
                              port=args.port, force=args.force)

@@ -761,3 +761,35 @@ def test_destroy_artifacts_removes_all_and_returns_names_no_pii(tmp_path, capsys
     assert captured.out == ""
     assert "김가상" not in captured.out
     assert "10101" not in captured.out
+
+
+def test_given_name_with_ordinary_particles_is_hidden():
+    roster = {"students": [{"학번": "30201", "이름": "김하윤"}, {"학번": "30202", "이름": "이서준"}]}
+    mapping = issue_tokens(roster, submitted_ids=["30201"])
+    text = "하윤은 자료를 찾았고 서준과 나는 하윤에게는 표를, '서준'의 의견은 따로 적었다."
+    out, _ = pseudonymize_text(text, roster, mapping)
+    assert "하윤" not in out and "서준" not in out
+    assert "급우은 자료를" in out and "급우에게는" in out
+    assert scan_leak(out, roster, scope="본문") == []
+    assert scan_leak(text, roster, scope="본문")
+
+
+def test_word_like_names_are_hidden_only_when_clearly_a_person():
+    from pseudonymize import ambiguous_given_names, ambiguous_pattern
+    roster = {"students": [{"학번": "30401", "이름": "이하늘"}, {"학번": "30402", "이름": "박지우"}]}
+    mapping = issue_tokens(roster, submitted_ids=[])
+    text = "하늘에게 물었다. 하늘이는 웃었다. 하늘을 보고 글씨를 지우고 지우개를 샀다."
+    out, _ = pseudonymize_text(text, roster, mapping)
+    assert out == "급우에게 물었다. 급우이는 웃었다. 하늘을 보고 글씨를 지우고 지우개를 샀다."
+    assert ambiguous_given_names(roster) == ["하늘", "지우"]
+    assert len(ambiguous_pattern("하늘").findall(out)) == 1
+
+
+def test_spaced_names_do_not_break_neighbouring_words():
+    roster = {"students": [{"학번": "30501", "이름": "한결"}, {"학번": "30502", "이름": "한나라"}]}
+    mapping = issue_tokens(roster, submitted_ids=[])
+    text = "조사한 결과를 한 나라의 사례와 견주어 한결같이 정리했다."
+    out, _ = pseudonymize_text(text, roster, mapping)
+    assert out == text
+    out, _ = pseudonymize_text("한결이가 도왔다.", roster, mapping)
+    assert "한결" not in out
