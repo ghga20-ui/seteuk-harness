@@ -180,3 +180,18 @@ def test_template_exists_and_has_placeholder():
     assert TEMPLATE.exists()
     html = TEMPLATE.read_text(encoding="utf-8")
     assert '<script type="application/json" id="검수데이터">__검수데이터__</script>' in html
+
+
+def test_fonts_are_embedded_so_the_page_works_offline(tmp_path):
+    """글꼴은 파일 안에 심는다. 학생 글에 같은 표식이 있어도 바뀌지 않는다."""
+    bundle = _bundle()
+    bundle["students"][0]["원문"] = "/*__글꼴__*/ 라는 글자를 적었다."
+    src = _write(tmp_path / "검수번들.json", bundle)
+    assert run(str(src)).returncode == 0
+    html = (tmp_path / "검수.html").read_text(encoding="utf-8")
+    style = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    assert "/*__글꼴__*/" not in style
+    assert style.count("@font-face") == 2
+    assert style.count("url(data:font/woff2;base64,") == 2
+    assert "https://" not in style
+    assert json.loads(_payload_of(html))["students"][0]["원문"].startswith("/*__글꼴__*/")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -252,12 +253,15 @@ def test_scan_offers_activity_picker_only_for_two_clear_top_folders(tmp_path):
     assert prepare_activity.scan_activity(one)["activity_groups"] == []
 
 
-def test_preparation_page_contains_slots_and_omits_old_questions():
+def test_preparation_page_is_one_screen_without_long_guides():
+    """역할 고르기와 작성 기준을 한 화면에 두고, 읽어야 하는 설명은 두지 않는다."""
     html = prepare_activity.PREP_HTML.read_text(encoding="utf-8")
-    assert "학생 답안" in html
-    assert "채점표·평가 자료" in html
-    assert "명단 <b>선택" in html
-    assert "전체 자료 목록" in html
+    script = prepare_activity.PREP_JS.read_text(encoding="utf-8")
+    assert "자료 연결" in html and "작성 기준" in html
+    for role in ("답안", "채점표", "명단", "참고"):
+        assert f'"{role}"' in script
+    body = re.sub(r"<[^>]+>", "\n", html.split("<body>")[1])
+    assert [line for line in map(str.strip, body.splitlines()) if len(line) > 25] == []
     assert "추천 연결" not in html
     assert "name=\"non_submit_policy\"" not in html
     assert "name=\"banned_terms\"" not in html
@@ -297,7 +301,9 @@ def test_local_server_requires_token_and_finishes_after_save(tmp_path):
             assert "자료 연결" in response.read().decode("utf-8")
         with urllib.request.urlopen(f"{base}/%ED%99%9C%EB%8F%99%EC%A4%80%EB%B9%84.css", timeout=3) as response:
             assert response.status == 200
-            assert "--accent" in response.read().decode("utf-8")
+            assert "--ink" in response.read().decode("utf-8")
+        with urllib.request.urlopen(f"{base}/fonts/WantedSans.woff2", timeout=3) as response:
+            assert response.read(4) == b"wOF2"
         with urllib.request.urlopen(f"{base}/%ED%99%9C%EB%8F%99%EC%A4%80%EB%B9%84.js", timeout=3) as response:
             assert response.status == 200
             assert "function scan" in response.read().decode("utf-8")

@@ -139,7 +139,7 @@ T.REVIEW.load(BUNDLE());
   ok(s.우선검수사유[0].code === "NO_EVIDENCE",
      "구형 우선검토 배열에 구조화 사유가 섞여도 객체를 문자열로 뭉개지 않는다",
      JSON.stringify(s.우선검수사유));
-  ok(T.REVIEW.priorityLabel(s) === "근거 미발견", "구조화 사유를 짧은 한국어 라벨로 표시한다");
+  ok(T.REVIEW.priorityLabel(s) === "근거 없음", "구조화 사유를 짧은 한국어 라벨로 표시한다");
 }
 {
   const b = BUNDLE();
@@ -161,7 +161,7 @@ T.REVIEW.load(BUNDLE());
   b.students[0].짝[0].상태 = "승인대기";
   T.REVIEW.load(b);
   ok(T.els.get("pairs-panel").hidden === false
-     && T.els.get("pairs-list").innerHTML.includes("교사 확인 필요"),
+     && T.els.get("pairs-list").innerHTML.includes("data-approve="),
      "교사 판단이 필요한 근거만 확인할 내용에 표시한다");
 }
 
@@ -189,7 +189,7 @@ ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하
   T.REVIEW.getData().students[0].세특 += ' "새 표현"';
   T.REVIEW.openStudent(0);
   ok(T.els.get("banword").hidden === false
-     && T.els.get("banword").textContent.includes("수정 중 금지 표현 발견"),
+     && T.els.get("banword").textContent.includes("금지 표현: "),
      "교사가 수정하며 새 금지 표현을 남기면 그때만 경고한다");
 }
 
@@ -233,19 +233,19 @@ ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하
   };
   const type = text => { T.els.get("editor").value = text; T.REVIEW.refreshEditor(); };
   T.REVIEW.load(make());
-  ok(JSON.stringify([...T.REVIEW.warnKinds()]) === '[["근거 연결 확인",1],["근거 미발견",1]]',
+  ok(JSON.stringify([...T.REVIEW.warnKinds()]) === '[["근거 연결 확인",1],["근거 없음",1]]',
      "미확인 항목을 종류별로 센다", JSON.stringify([...T.REVIEW.warnKinds()]));
   T.REVIEW.requestFinish();
-  ok(T.els.get("confirm-msg").textContent.includes("미확인 2건(근거 연결 확인 1 · 근거 미발견 1)"),
+  ok(T.els.get("confirm-msg").textContent.includes("미확인 2건: 근거 연결 확인 1, 근거 없음 1"),
      "완료할 때 종류별 건수를 보여 준다", T.els.get("confirm-msg").textContent);
 
   type("상인의 손을 살펴봄. 태도가 성실함.");
-  ok(JSON.stringify([...T.REVIEW.warnKinds()]) === '[["근거 미발견",1]]', "고친 구절만 빠지고 나머지는 남는다");
+  ok(JSON.stringify([...T.REVIEW.warnKinds()]) === '[["근거 없음",1]]', "고친 구절만 빠지고 나머지는 남는다");
   type("상인의 손을 살펴봄. 맡은 일을 끝까지 함.");
   const un = T.REVIEW.unresolvedCounts();
   ok(un.승인대기 === 0 && un.재검수필요 === 0 && T.REVIEW.warnKinds().size === 0, "모두 고치면 미해결이 없다", JSON.stringify(un));
   ok(T.els.get("pairs-panel").hidden === true, "고친 구절은 확인 목록에도, 표시 실패 안내에도 나오지 않는다");
-  ok(T.els.get("edit-cap-r").textContent === "편집 · 교사 수정 2건", "교사 수정 건수만 조용히 보여 준다");
+  ok(T.els.get("edit-cap-r").textContent === "수정 2건", "교사 수정 건수만 조용히 보여 준다");
   const change = T.REVIEW.buildOutputs().diff.짝상태변경.find(x => x.pair_id === "P01");
   ok(change && change.사유코드 === "PAIR_STALE", "고침 기록에는 연결이 끊긴 사실이 남는다", JSON.stringify(change));
   type("상인의 손을 관찰함. 태도가 성실함.");
@@ -270,8 +270,10 @@ ok(T.REVIEW.bannedHits("평범한 문장을 적었다").length === 0, "깨끗하
   ];
   T.REVIEW.load(b);
   const html = T.els.get("pairs-list").innerHTML;
-  ok((html.match(/<details class="check-group">/g) || []).length === 1 && html.includes("2건"),
-     "같은 확인 이유 두 건을 접힌 묶음 하나로 표시한다", html);
+  ok((html.match(/class="check-group"/g) || []).length === 1 && html.includes("2건"),
+     "같은 확인 이유 두 건을 묶음 하나로 표시한다", html);
+  ok(!html.includes("<details") && (html.match(/data-approve=/g) || []).length === 2,
+     "확인할 문장은 접지 않고 문장마다 승인 단추를 둔다", html);
 }
 
 // ── 학생별 재작성 요청은 토큰 기반 AI용 diff에만 실린다 ──────
@@ -349,8 +351,8 @@ ok(T.REVIEW.canSaveLocal() === false, "다시 로드하면 저장 전 상태로 
      "저장 버튼은 동작 목적을 이름으로 설명한다");
   ok(/#ghost,#editor\{[^}]*letter-spacing:normal/.test(html),
     "밑줄 층과 편집 칸의 자간이 같아야 줄바꿈 위치가 맞는다");
-  ok(html.includes("#ghost mark.ev{background:transparent}"),
-     "세특 근거 표식이 평상시 문구를 가리지 않는다");
+  ok(/#ghost\{[^}]*color:transparent/.test(html),
+     "근거 형광펜 층은 글자를 투명하게 두어 초안 문구와 겹쳐 그리지 않는다");
   ok(html.includes("#ghost span.orphan{color:transparent"),
      "근거를 못 찾은 표식도 평상시 세특 문구와 겹쳐 그리지 않는다");
   ok(!html.includes("AI에게 주는 것") && !html.includes("1단계"),
@@ -371,19 +373,13 @@ ok(T.REVIEW.isDirty() === false, "로드 직후에는 미저장 수정이 없다
   ok(T.REVIEW.isDirty() === false, "저장하면 미저장 수정이 풀린다");
 }
 
-// ── 확정 문구가 화면에 있다 ────────────────────────────────────
+// ── 화면 문구는 이름표처럼 짧게 — 긴 설명은 교사가 읽지 않는다 ──────
 {
   const html = readFileSync(new URL("../검수템플릿.html", import.meta.url), "utf-8");
-  ok(html.includes("왼쪽은 학생 원문, 오른쪽은 세특 초안입니다. 오른쪽만 수정할 수 있습니다."),
-     "확정 문구 1(좌우 안내)이 있다");
-  ok(html.includes("같은 내용인지 확인하세요."),
-     "확정 문구 2(짝 안내)가 있다");
-  ok(html.includes("활동 폴더에 파일 두 개를 저장합니다."), "확정 문구 3(저장 한 번)이 있다");
-  ok(html.includes("학생 실명 표시 화면입니다. 화면 공유나 자리 비움 시 창을 닫으세요."),
-     "확정 문구 4(상단 실명 경고)가 있다");
-  ok(html.includes("원문과 초안이 같은 내용인지 확인하세요"),
-     "짝 있음도 단정하지 않는 어법이 있다");
-  ok(html.includes("수업에서 확인한 사실이면"), "짝 없음 유보 어법이 있다");
+  const body = html.split("<body>")[1].split("<script")[0].replace(/<!--[\s\S]*?-->/g, "");
+  const long = body.replace(/<[^>]+>/g, "\n").split("\n").map(s => s.trim()).filter(s => s.length > 25);
+  ok(long.length === 0, "화면에 25자를 넘는 설명이 없다", long);
+  ok(html.includes("학생 실명 포함, 화면 공유 주의"), "실명 주의는 짧게 남긴다");
   ok(!html.includes("명조") && !html.includes("고딕이"), "교사에게 서체 용어를 말하지 않는다");
   ok(!html.includes("순서가 곧 경계"), "격언식 문구가 없다");
   ok(html.includes("__검수데이터__"), "데이터 플레이스홀더가 있다");
@@ -399,7 +395,5 @@ ok(!html.includes("대화창에 넣는 건") && !html.includes("대화창에는 
    "diff를 대화창에 올리라는 지시가 예비 경로로도 없다");
 ok(html.includes("검수 완료"),
    "\"검수 완료\" 입력 안내가 있다");
-ok(html.includes("폴더에서 읽습니다") || html.includes("폴더에서 직접 읽") || html.includes("폴더에서 읽어"),
-   "파일은 에이전트가 폴더에서 읽는다고 말한다");
 
 done();

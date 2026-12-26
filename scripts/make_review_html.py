@@ -15,6 +15,7 @@ HTML 안에 <script type="application/json"> 블록으로 심는 것이 유일�
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import sys
 from pathlib import Path
@@ -26,7 +27,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pseudonymize import _open_private
 
 MARKER = "__검수데이터__"
-DEFAULT_TEMPLATE = Path(__file__).resolve().parent.parent / "tools" / "검수템플릿.html"
+TOOLS = Path(__file__).resolve().parent.parent / "tools"
+DEFAULT_TEMPLATE = TOOLS / "검수템플릿.html"
+FONT_MARKER = "/*__글꼴__*/"
+# (화면에서 쓰는 이름, 컴퓨터에 깔린 글꼴 이름, 파일, 굵기)
+FONTS = (
+    ("Wanted Sans Variable", ("Wanted Sans Variable",), "WantedSans.woff2", "400 1000"),
+    ("RIDIBatang", ("RIDIBatang",), "RIDIBatang.woff2", "400"),
+)
+
+
+def font_css() -> str:
+    """글꼴을 화면 파일 안에 심는다. 인터넷이 없어도 같은 글꼴로 보이게 하려는 것이다.
+
+    파일이 없으면 그 글꼴만 건너뛴다. 화면은 컴퓨터의 기본 글꼴로 열린다.
+    """
+    faces = []
+    for name, local, filename, weight in FONTS:
+        try:
+            data = (TOOLS / "fonts" / filename).read_bytes()
+        except OSError:
+            continue
+        sources = [f'local("{n}")' for n in local]
+        sources.append("url(data:font/woff2;base64,"
+                       + base64.b64encode(data).decode("ascii") + ') format("woff2")')
+        faces.append(f'@font-face{{font-family:"{name}";font-weight:{weight};'
+                     f'font-display:swap;src:{",".join(sources)}}}')
+    return "\n".join(faces)
 
 
 def build_html(template: str, bundle: dict) -> str:
@@ -39,7 +66,8 @@ def build_html(template: str, bundle: dict) -> str:
     if MARKER not in template:
         raise ValueError("템플릿에 데이터 플레이스홀더가 없습니다")
     payload = json.dumps(bundle, ensure_ascii=False).replace("<", "\\u003c")
-    return template.replace(MARKER, payload, 1)
+    # 글꼴을 먼저 심는다. 학생 글에 글꼴 표식과 같은 글자가 있어도 바뀌지 않는다.
+    return template.replace(FONT_MARKER, font_css(), 1).replace(MARKER, payload, 1)
 
 
 def main(argv=None) -> int:

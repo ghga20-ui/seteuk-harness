@@ -3,3 +3,4 @@ scripts/pii_guard.cmd text eol=lf
 docs/install.sh text eol=lf
 # 윈도우 cmd는 CRLF가 아니면 goto를 놓칠 수 있어 저장된 그대로 내보낸다.
 docs/install.cmd -text
+*.woff2 binary

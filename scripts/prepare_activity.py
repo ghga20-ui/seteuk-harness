@@ -36,6 +36,8 @@ TOOLS_DIR = SCRIPT_DIR.parent / "tools"
 PREP_HTML = TOOLS_DIR / "활동준비.html"
 PREP_CSS = TOOLS_DIR / "활동준비.css"
 PREP_JS = TOOLS_DIR / "활동준비.js"
+FONT_PATH = "/fonts/WantedSans.woff2"
+FONT_FILE = TOOLS_DIR / "fonts" / "WantedSans.woff2"
 LOCAL_MANIFEST_NAME = "활동준비(로컬전용).json"
 SAFE_SUMMARY_NAME = "활동준비요약(AI용).json"
 PROFILE_DRAFT_NAME = "활동프로파일_초안.json"
@@ -706,6 +708,9 @@ class _PreparationHandler(BaseHTTPRequestHandler):
         if path == "/활동준비.js":
             self._send_bytes(PREP_JS.read_bytes(), "text/javascript; charset=utf-8")
             return
+        if path == FONT_PATH and FONT_FILE.is_file():
+            self._send_bytes(FONT_FILE.read_bytes(), "font/woff2")
+            return
         if path == "/api/scan" and self._authorized():
             self._send_json(scan_activity(self.server.activity_dir))
             return
@@ -757,7 +762,7 @@ def serve_preparation(activity_dir, open_browser=True, port=0, force=False) -> i
     server = _PreparationServer(("127.0.0.1", int(port)), root, token)
     url = f"http://127.0.0.1:{server.server_port}/?token={token}"
     print(f"세특 활동 준비실을 열었습니다: {url}")
-    print("준비 완료 또는 취소를 누르면 이 실행은 자동으로 끝납니다.")
+    print("화면에서 [준비 완료]를 누르면 이 실행은 자동으로 끝납니다.")
     if open_browser:
         webbrowser.open(url)
     try:
@@ -2035,6 +2040,10 @@ class _MaskHandler(BaseHTTPRequestHandler):
         self._send_bytes(json.dumps(value, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", status)
 
     def do_GET(self):  # noqa: N802
+        # 글꼴은 학생 자료가 아니고, 스타일에서 부를 때는 token을 붙일 수 없다.
+        if urlparse(self.path).path == FONT_PATH and FONT_FILE.is_file():
+            self._send_bytes(FONT_FILE.read_bytes(), "font/woff2")
+            return
         if not self._authorized():
             self._send_json({"ok": False, "message": "권한이 없습니다."}, HTTPStatus.FORBIDDEN)
             return
@@ -2343,7 +2352,7 @@ def serve_mask_ui(
     server = _MaskServer(("127.0.0.1", int(port)), root, token, class_pages, form, pages_per_student)
     url = f"http://127.0.0.1:{server.server_port}/?token={token}"
     print(f"개인정보 마스킹 화면을 열었습니다: {url}")
-    print("화면에서 [마스킹 확정 및 저장] 또는 [취소]를 누르면 이 실행은 자동으로 끝납니다.")
+    print("화면에서 [확정 및 저장] 또는 [취소]를 누르면 이 실행은 자동으로 끝납니다.")
     if open_browser:
         webbrowser.open(url)
     try:
